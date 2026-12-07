@@ -4,6 +4,7 @@ import { Link, router, usePage } from "@inertiajs/vue3";
 import DashboardLayout from "@/Layouts/DashboardLayout.vue";
 import PageHeader from "@/Components/PageHeader.vue";
 import GatewaySubscriptionCard from "@/Components/Contracts/GatewaySubscriptionCard.vue";
+import GatewayJourneyNotice from "@/Components/Contracts/GatewayJourneyNotice.vue";
 import { route } from "@/route";
 import {
     contractTypeLabel,
@@ -976,6 +977,12 @@ function markAttestationIssued(contract) {
                     </a>
                 </div>
             </section>
+
+            <!-- Contrat en brouillon : explication du parcours ASACI qui suivra la validation -->
+            <GatewayJourneyNotice
+                v-if="gatewayEnabled && contract.status === 'draft'"
+                intro="Après la validation de ce contrat, un lien sera généré pour que l'assuré dépose ses pièces ; ASACI vérifie ensuite la prime RC, puis l'assuré procède au paiement et l'attestation est émise."
+            />
 
             <!-- Souscription & attestation ASACI (gateway) : remplace le bloc « Contrat validé » -->
             <GatewaySubscriptionCard

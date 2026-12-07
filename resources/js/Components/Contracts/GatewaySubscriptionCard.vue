@@ -398,9 +398,24 @@ const inputClass =
                     <div class="min-w-0 flex-1">
                         <p class="text-sm font-medium text-slate-800">Lien de dépôt des pièces</p>
                         <p class="text-xs text-slate-500">
+                            À transmettre à l'assuré, ou à ouvrir ici pour déposer les pièces avec lui.
+                        </p>
+                        <p class="text-xs text-slate-500">
                             Expire {{ linkExpiresIn === "expiré" ? "— lien expiré" : `dans ${linkExpiresIn ?? "—"}` }}
                         </p>
                     </div>
+                    <a
+                        v-if="g.magic_link && linkExpiresIn !== 'expiré'"
+                        :href="g.magic_link"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        :class="btnPrimary"
+                    >
+                        Ouvrir le lien
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+                        </svg>
+                    </a>
                     <button v-if="g.magic_link" type="button" :class="btnSecondary" @click="copy(g.magic_link, 'magic')">
                         {{ copied === "magic" ? "Lien copié ✓" : "Copier le lien" }}
                     </button>
