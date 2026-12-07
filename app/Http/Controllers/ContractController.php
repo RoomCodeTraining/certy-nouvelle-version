@@ -467,6 +467,7 @@ class ContractController extends Controller
         }
 
         return Inertia::render('Contracts/Create', [
+            'gatewayEnabled' => app(AsaciGatewayService::class)->isEnabled(),
             'clients' => $clients,
             'initialVehicleId' => $initialVehicleId,
             'companies' => $companies,

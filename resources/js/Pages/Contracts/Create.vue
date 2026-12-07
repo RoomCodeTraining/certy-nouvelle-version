@@ -1,5 +1,6 @@
 <script setup>
 import { SOCIO_PROFESSIONAL_CATEGORIES, asaciPremiumViolation } from "@/utils/asaciGateway";
+import GatewayJourneyNotice from "@/Components/Contracts/GatewayJourneyNotice.vue";
 import { useForm, Link, router } from "@inertiajs/vue3";
 import { computed, watch, ref, onMounted, nextTick, reactive } from "vue";
 import axios from "axios";
@@ -25,6 +26,7 @@ const props = defineProps({
     durationOptions: Array,
     parentContract: { type: Object, default: null },
     typeAssureOptions: { type: Array, default: () => [] },
+    gatewayEnabled: { type: Boolean, default: false },
     vehicleBrands: { type: Array, default: () => [] },
     circulationZones: { type: Array, default: () => [] },
     energySources: { type: Array, default: () => [] },
@@ -1634,6 +1636,12 @@ function onFormSubmit() {
         <template #header>
             <PageHeader :breadcrumbs="breadcrumbs" title="Nouveau contrat" />
         </template>
+
+        <GatewayJourneyNotice
+            v-if="gatewayEnabled && !isEndorsementMode"
+            class="mb-6"
+            intro="Après la validation de ce contrat, un lien sera généré pour que l'assuré dépose ses pièces ; ASACI vérifie ensuite la prime RC, puis l'assuré procède au paiement et l'attestation est émise."
+        />
 
         <div class="flex flex-col lg:flex-row gap-8">
             <!-- Formulaire principal -->
