@@ -4,12 +4,14 @@ namespace App\Actions;
 
 use App\Models\Contract;
 use App\Models\User;
+use App\Services\ContractPremiumGuard;
 use App\Services\ContractPricingService;
 
 class UpdateContractAction
 {
     public function __construct(
-        protected ContractPricingService $pricingService
+        protected ContractPricingService $pricingService,
+        protected ContractPremiumGuard $premiumGuard
     ) {}
 
     public function execute(Contract $contract, array $validated, ?User $user = null): Contract
@@ -38,6 +40,12 @@ class UpdateContractAction
         if (array_key_exists('agency_accessory', $validated)) {
             $validated['agency_accessory'] = (int) ($validated['agency_accessory'] ?? 0);
         }
+        if (array_key_exists('socio_professional_category', $validated)) {
+            $validated['socio_professional_category'] = $validated['socio_professional_category'] ?: null;
+        }
+        if (array_key_exists('claim_free_years', $validated)) {
+            $validated['claim_free_years'] = $validated['claim_free_years'] !== null && $validated['claim_free_years'] !== '' ? (int) $validated['claim_free_years'] : null;
+        }
         if (array_key_exists('commission_amount', $validated)) {
             $validated['commission_amount'] = (int) ($validated['commission_amount'] ?? 0);
         }
@@ -45,6 +53,9 @@ class UpdateContractAction
         $contract->update($validated);
         $this->pricingService->applyToContract($contract);
         $contract->computeAndFillStoredAmounts();
+
+        // Contrôle ASACI : RC = grille et TTC strictement supérieure à la RC (à appeler dans une transaction).
+        $this->premiumGuard->assertValid($contract);
 
         return $contract;
     }

@@ -185,6 +185,12 @@ const inputErrorClass = 'border-red-400 focus:border-red-400 focus:ring-red-400'
                     <input v-model.number="form.reduction_on_profession_percent" type="number" min="0" max="100" step="0.01" :class="[inputClass, form.errors.reduction_on_profession_percent && inputErrorClass]" placeholder="0–100" />
                 </div>
             </div>
+            <div
+                v-if="form.errors.prime_ttc"
+                class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
+                {{ form.errors.prime_ttc }}
+            </div>
             <div class="flex gap-3 pt-2">
                 <button
                     type="submit"

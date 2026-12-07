@@ -58,7 +58,23 @@ class Contract extends Model
         'reduction_on_profession_amount_stored',
         'total_reduction_amount',
         'total_amount',
+        'socio_professional_category',
+        'claim_free_years',
+        'gateway_request_id',
+        'gateway_idempotency_key',
+        'gateway_status',
+        'gateway_magic_link',
+        'gateway_magic_link_expires_at',
+        'gateway_payment_link',
+        'gateway_amount_due',
+        'gateway_declared_rc',
+        'gateway_declared_ttc',
+        'gateway_data',
+        'gateway_synced_at',
     ];
+
+    /** Clé d'idempotence gateway : interne, jamais exposée au front. */
+    protected $hidden = ['gateway_idempotency_key'];
 
     protected function casts(): array
     {
@@ -92,8 +108,25 @@ class Contract extends Model
             'reduction_on_profession_amount_stored' => 'integer',
             'total_reduction_amount' => 'integer',
             'total_amount' => 'integer',
+            'claim_free_years' => 'integer',
+            'gateway_magic_link_expires_at' => 'datetime',
+            'gateway_amount_due' => 'integer',
+            'gateway_declared_rc' => 'integer',
+            'gateway_declared_ttc' => 'integer',
+            'gateway_data' => 'array',
+            'gateway_synced_at' => 'datetime',
         ];
     }
+
+    /** Catégories socio-professionnelles reconnues par la plateforme ASACI (réduction calculée par le marché). */
+    public const SOCIO_PROFESSIONAL_CATEGORIES = [
+        'SAR_01' => 'Salariés (hors agents commerciaux, VRP, agents de recouvrement)',
+        'SAR_02' => 'Artisans',
+        'SAR_03' => 'Religieux',
+        'SAR_04' => 'Non-emploi (retraité, conjoint au foyer, sans emploi)',
+        'SAR_05' => 'Exploitants agricoles et professions connexes',
+        'SAR_OTHER' => 'Autres',
+    ];
 
     public const TYPE_VP = 'VP';
 
