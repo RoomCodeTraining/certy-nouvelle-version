@@ -2131,7 +2131,8 @@ function onFormSubmit() {
                                                 "
                                                 placeholder="Sélectionner une date"
                                                 :input-class="inputClass"
-                                                :year-range="[1990, 2030]"
+                                                :year-range="[1950, new Date().getFullYear()]"
+                                                :max="todayYMD"
                                             />
                                             <p
                                                 v-if="
@@ -2317,16 +2318,10 @@ function onFormSubmit() {
                                                         :class="inputClass"
                                                     />
                                                 </div>
-                                                <div
-                                                    v-if="
-                                                        !endorsementVehicleForm.pricing_type ||
-                                                        endorsementVehicleForm.pricing_type ===
-                                                            'VP'
-                                                    "
-                                                >
+                                                <div>
                                                     <label
                                                         class="block text-sm font-medium text-slate-700 mb-1"
-                                                        >Énergie</label
+                                                        >Énergie *</label
                                                     >
                                                     <SearchableSelect
                                                         v-model="
@@ -2342,16 +2337,13 @@ function onFormSubmit() {
                                                         search-placeholder="Rechercher…"
                                                     />
                                                 </div>
-                                                <div
-                                                    v-if="
-                                                        !endorsementVehicleForm.pricing_type ||
-                                                        endorsementVehicleForm.pricing_type ===
-                                                            'TWO_WHEELER'
-                                                    "
-                                                >
+                                                <div>
                                                     <label
                                                         class="block text-sm font-medium text-slate-700 mb-1"
-                                                        >Cylindrée (cm³)</label
+                                                        >Cylindrée (cm³)<span
+                                                            v-if="endorsementVehicleForm.pricing_type === 'TWO_WHEELER'"
+                                                            > *</span
+                                                        ></label
                                                     >
                                                     <input
                                                         v-model.number="
@@ -2506,19 +2498,17 @@ function onFormSubmit() {
                                                         "
                                                         placeholder="Date"
                                                         :input-class="inputClass"
-                                                        :year-range="[1990, 2030]"
+                                                        :year-range="[1950, new Date().getFullYear()]"
+                                                        :max="todayYMD"
                                                     />
                                                 </div>
-                                                <div
-                                                    v-if="
-                                                        !endorsementVehicleForm.pricing_type ||
-                                                        endorsementVehicleForm.pricing_type ===
-                                                            'VP'
-                                                    "
-                                                >
+                                                <div>
                                                     <label
                                                         class="block text-sm font-medium text-slate-700 mb-1"
-                                                        >Puissance fiscale (CV)</label
+                                                        >Puissance fiscale (CV)<span
+                                                            v-if="['VP', 'TPC', 'TPM'].includes(endorsementVehicleForm.pricing_type)"
+                                                            > *</span
+                                                        ></label
                                                     >
                                                     <input
                                                         v-model.number="
@@ -4002,11 +3992,7 @@ function onFormSubmit() {
                                         }}
                                     </p>
                                 </div>
-                                <div
-                                    v-if="
-                                        vehicleQuickForm.pricing_type === 'VP'
-                                    "
-                                >
+                                <div>
                                     <label
                                         class="block text-sm font-medium text-slate-700 mb-1"
                                         >Énergie *</label
@@ -4038,15 +4024,13 @@ function onFormSubmit() {
                                         }}
                                     </p>
                                 </div>
-                                <div
-                                    v-if="
-                                        vehicleQuickForm.pricing_type ===
-                                        'TWO_WHEELER'
-                                    "
-                                >
+                                <div>
                                     <label
                                         class="block text-sm font-medium text-slate-700 mb-1"
-                                        >Cylindrée (cm³) *</label
+                                        >Cylindrée (cm³)<span
+                                            v-if="vehicleQuickForm.pricing_type === 'TWO_WHEELER'"
+                                            > *</span
+                                        ></label
                                     >
                                     <input
                                         v-model.number="
@@ -4290,6 +4274,8 @@ function onFormSubmit() {
                                             vehicleQuickForm.first_registration_date
                                         "
                                         type="date"
+                                        min="1950-01-01"
+                                        :max="todayYMD"
                                         :class="[
                                             inputClass,
                                             vehicleQuickErrors.first_registration_date &&
@@ -4308,14 +4294,13 @@ function onFormSubmit() {
                                         }}
                                     </p>
                                 </div>
-                                <div
-                                    v-if="
-                                        vehicleQuickForm.pricing_type === 'VP'
-                                    "
-                                >
+                                <div>
                                     <label
                                         class="block text-sm font-medium text-slate-700 mb-1"
-                                        >Puissance fiscale (CV) *</label
+                                        >Puissance fiscale (CV)<span
+                                            v-if="['VP', 'TPC', 'TPM'].includes(vehicleQuickForm.pricing_type)"
+                                            > *</span
+                                        ></label
                                     >
                                     <input
                                         v-model.number="

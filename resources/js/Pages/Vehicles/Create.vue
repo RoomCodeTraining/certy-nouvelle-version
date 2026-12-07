@@ -80,6 +80,13 @@ function onBrandChange() {
     form.vehicle_model_id = '';
 }
 
+const currentYear = new Date().getFullYear();
+const todayYMD = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+})();
+const fiscalPowerRequired = computed(() => ['VP', 'TPC', 'TPM'].includes(form.pricing_type));
+
 const inputClass = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-400 focus:ring-1 focus:ring-slate-400 focus:outline-none';
 const inputErrorClass = 'border-red-400 focus:border-red-400 focus:ring-red-400';
 </script>
@@ -205,7 +212,7 @@ const inputErrorClass = 'border-red-400 focus:border-red-400 focus:ring-red-400'
                 <!-- Spécifications techniques -->
                 <fieldset class="space-y-4">
                     <legend class="text-sm font-semibold text-slate-800 border-b border-slate-200 pb-2 w-full">Spécifications techniques</legend>
-                    <p class="text-xs text-slate-500">Champs affichés selon le type sélectionné : VP → puissance & énergie · TPC/TPM → charge utile · Deux roues → cylindrée.</p>
+                    <p class="text-xs text-slate-500">Énergie et puissance fiscale sont requises pour la génération de l'attestation ASACI · TPC/TPM → charge utile · Deux roues → cylindrée.</p>
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                         <div v-if="form.pricing_type === 'TPC' || form.pricing_type === 'TPM'">
                             <label class="block text-sm font-medium text-slate-700 mb-1">Charge utile (tonne) *</label>
@@ -218,7 +225,7 @@ const inputErrorClass = 'border-red-400 focus:border-red-400 focus:ring-red-400'
                             />
                             <p v-if="form.errors.payload_capacity" class="mt-1 text-sm text-red-600">{{ form.errors.payload_capacity }}</p>
                         </div>
-                        <div v-if="form.pricing_type === 'VP'">
+                        <div>
                             <label class="block text-sm font-medium text-slate-700 mb-1">Énergie *</label>
                             <SearchableSelect
                                 v-model="form.energy_source_id"
@@ -226,15 +233,15 @@ const inputErrorClass = 'border-red-400 focus:border-red-400 focus:ring-red-400'
                                 value-key="id"
                                 label-key="name"
                                 placeholder="Choisir"
-                                :required="form.pricing_type === 'VP'"
+                                :required="true"
                                 :error="!!form.errors.energy_source_id"
                                 :input-class="inputClass"
                                 search-placeholder="Rechercher…"
                             />
                             <p v-if="form.errors.energy_source_id" class="mt-1 text-sm text-red-600">{{ form.errors.energy_source_id }}</p>
                         </div>
-                        <div v-if="form.pricing_type === 'TWO_WHEELER'">
-                            <label class="block text-sm font-medium text-slate-700 mb-1">Cylindrée (cm³) *</label>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Cylindrée (cm³)<span v-if="form.pricing_type === 'TWO_WHEELER'"> *</span></label>
                             <input
                                 v-model.number="form.engine_capacity"
                                 type="number"
@@ -348,12 +355,13 @@ const inputErrorClass = 'border-red-400 focus:border-red-400 focus:ring-red-400'
                                 placeholder="Sélectionner une date"
                                 :error="!!form.errors.first_registration_date"
                                 :input-class="inputClass"
-                                :year-range="[1990, 2030]"
+                                :year-range="[1950, currentYear]"
+                                :max="todayYMD"
                             />
                             <p v-if="form.errors.first_registration_date" class="mt-1 text-sm text-red-600">{{ form.errors.first_registration_date }}</p>
                         </div>
-                        <div v-if="form.pricing_type === 'VP'" class="max-w-xs">
-                            <label class="block text-sm font-medium text-slate-700 mb-1">Puissance fiscale (CV) *</label>
+                        <div class="max-w-xs">
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Puissance fiscale (CV)<span v-if="fiscalPowerRequired"> *</span></label>
                             <input v-model.number="form.fiscal_power" type="number" min="0" :class="[inputClass, form.errors.fiscal_power && inputErrorClass]" />
                             <p v-if="form.errors.fiscal_power" class="mt-1 text-sm text-red-600">{{ form.errors.fiscal_power }}</p>
                         </div>
