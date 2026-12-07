@@ -5,6 +5,7 @@ use App\Http\Controllers\BordereauController;
 use App\Http\Controllers\CertyIaController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ContractController;
+use App\Http\Controllers\ContractGatewayController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalController;
 use App\Http\Controllers\RedirectController;
@@ -91,6 +92,13 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::post('/contracts/{contract}/cancel', [ContractController::class, 'cancel'])->name('contracts.cancel');
     Route::post('/contracts/{contract}/mark-attestation-issued', [ContractController::class, 'markAttestationIssued'])->name('contracts.mark-attestation-issued');
     Route::post('/contracts/{contract}/generate-attestation', [ContractController::class, 'generateAttestation'])->name('contracts.generate-attestation');
+    // Parcours de souscription gateway ASACI (eAttestation CI v3)
+    Route::get('/contracts/{contract}/gateway/status', [ContractGatewayController::class, 'status'])->name('contracts.gateway.status');
+    Route::post('/contracts/{contract}/gateway/start', [ContractGatewayController::class, 'start'])->name('contracts.gateway.start');
+    Route::post('/contracts/{contract}/gateway/refresh', [ContractGatewayController::class, 'refresh'])->name('contracts.gateway.refresh');
+    Route::post('/contracts/{contract}/gateway/link', [ContractGatewayController::class, 'regenerateLink'])->name('contracts.gateway.link');
+    Route::post('/contracts/{contract}/gateway/premium', [ContractGatewayController::class, 'premium'])->name('contracts.gateway.premium');
+    Route::post('/contracts/{contract}/gateway/payment', [ContractGatewayController::class, 'payment'])->name('contracts.gateway.payment');
 
     // Bordereaux & Rapports — réservé aux utilisateurs root
     Route::middleware('root')->group(function () {

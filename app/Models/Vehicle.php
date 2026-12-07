@@ -27,6 +27,7 @@ class Vehicle extends Model
         'color_id',
         'fiscal_power',
         'payload_capacity',
+        'gross_vehicle_weight',
         'engine_capacity',
         'seat_count',
         'year_of_first_registration',

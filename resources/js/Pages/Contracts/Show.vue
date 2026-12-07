@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { Link, router, usePage } from "@inertiajs/vue3";
 import DashboardLayout from "@/Layouts/DashboardLayout.vue";
 import PageHeader from "@/Components/PageHeader.vue";
+import GatewaySubscriptionCard from "@/Components/Contracts/GatewaySubscriptionCard.vue";
 import { route } from "@/route";
 import {
     contractTypeLabel,
@@ -20,6 +21,7 @@ const props = defineProps({
     contract: Object,
     can_edit_attestation: { type: Boolean, default: false },
     has_attestation: { type: Boolean, default: false },
+    gateway: { type: Object, default: () => ({ enabled: false }) },
 });
 
 const contractReference = computed(() => props.contract?.reference ?? "—");
@@ -372,6 +374,9 @@ function validateContract(contract) {
 }
 
 const generatingAttestation = ref(false);
+
+/* Parcours de souscription gateway ASACI : carte dédiée avec suivi automatique (polling). */
+const gatewayEnabled = computed(() => props.gateway?.enabled === true);
 const csrfToken =
     typeof document !== "undefined"
         ? document
@@ -833,7 +838,7 @@ function markAttestationIssued(contract) {
 
             <!-- Récap après validation ; pour contrat actif : édition d'attestation si pas encore faite -->
             <section
-                v-if="showPostValidateRecap"
+                v-if="showPostValidateRecap && !gatewayEnabled"
                 class="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-6"
             >
                 <h2 class="text-sm font-semibold text-emerald-900 mb-3">
@@ -862,6 +867,7 @@ function markAttestationIssued(contract) {
                 <div class="flex flex-wrap gap-3 items-center">
                     <template v-if="can_edit_attestation">
                         <form
+                            v-if="!gatewayEnabled"
                             :action="
                                 route(
                                     'contracts.generate-attestation',
@@ -970,6 +976,15 @@ function markAttestationIssued(contract) {
                     </a>
                 </div>
             </section>
+
+            <!-- Souscription & attestation ASACI (gateway) : remplace le bloc « Contrat validé » -->
+            <GatewaySubscriptionCard
+                v-if="gatewayEnabled && showPostValidateRecap"
+                :contract-id="contract.id"
+                :gateway="gateway"
+                :pdf-url="route('contracts.pdf', contract.id)"
+                :is-double-cabine="!!contract.is_double_cabine"
+            />
 
             <!-- Bloc principal : 2 colonnes sur grand écran -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">

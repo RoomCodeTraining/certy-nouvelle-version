@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Models\Company;
 use App\Models\Contract;
 use App\Models\User;
+use App\Services\ContractPremiumGuard;
 use App\Services\ContractPricingService;
 use App\Services\PolicyNumberService;
 use Carbon\Carbon;
@@ -15,8 +16,14 @@ class StoreContractAction
 {
     public function __construct(
         protected ContractPricingService $pricingService,
-        protected PolicyNumberService $policyNumberService
+        protected PolicyNumberService $policyNumberService,
+        protected ContractPremiumGuard $premiumGuard
     ) {}
+
+    /**
+     * À appeler dans une transaction : en cas de prime TTC ≤ RC grille, une ValidationException est levée
+     * après création du contrat (le rollback annule l'enregistrement).
+     */
 
     public function execute(User $user, array $validated, $accessoryAmountOverride = null): Contract
     {
@@ -57,6 +64,10 @@ class StoreContractAction
         $validated['agency_accessory'] = (int) ($validated['agency_accessory'] ?? 0);
         $validated['commission_amount'] = (int) ($validated['commission_amount'] ?? 0);
         $validated['optional_guarantees_amount'] = (int) ($validated['optional_guarantees_amount'] ?? 0);
+        $validated['socio_professional_category'] = ($validated['socio_professional_category'] ?? null) ?: null;
+        $validated['claim_free_years'] = isset($validated['claim_free_years']) && $validated['claim_free_years'] !== ''
+            ? (int) $validated['claim_free_years']
+            : null;
         $optionalDetail = $validated['optional_guarantees_detail'] ?? null;
         $creationMode = $validated['creation_mode'] ?? null;
         $endorsementType = $validated['endorsement_type'] ?? null;
@@ -159,6 +170,9 @@ class StoreContractAction
             $contract->update($updates);
         }
         $contract->computeAndFillStoredAmounts();
+
+        // Contrôle ASACI : RC = grille et TTC strictement supérieure à la RC (bloquant, avant tout événement).
+        $this->premiumGuard->assertValid($contract);
 
         if ($contract->status === Contract::STATUS_VALIDATED) {
             Event::dispatch(new \App\Events\ContractValidated($contract, $user));

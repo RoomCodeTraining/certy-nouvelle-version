@@ -1,4 +1,5 @@
 <script setup>
+import { SOCIO_PROFESSIONAL_CATEGORIES, asaciPremiumViolation } from "@/utils/asaciGateway";
 import { useForm, Link, router } from "@inertiajs/vue3";
 import { computed, watch, ref, onMounted, nextTick, reactive } from "vue";
 import axios from "axios";
@@ -186,6 +187,8 @@ const form = useForm({
     reduction_on_commission: null,
     reduction_on_profession_percent: null,
     reduction_on_profession_amount: null,
+    socio_professional_category: "",
+    claim_free_years: null,
     company_accessory: 0,
     agency_accessory: 0,
     commission_amount: 0,
@@ -1508,6 +1511,17 @@ const displayTotal = computed(
         cedeaoAmountCreate.value +
         cpAmountCreate.value,
 );
+
+/** Contrôle ASACI : RC = grille, TTC > RC (bloquant hors avenant). */
+const premiumViolation = computed(() => {
+    if (isEndorsementMode.value) return null;
+    const gridRc = Number(recap.value.amounts?.rc_amount ?? 0);
+    return asaciPremiumViolation({
+        gridRc,
+        contractRc: overrideOrFallback(form.rc_amount_override, gridRc),
+        ttc: displayTotal.value,
+    });
+});
 
 watch(
     () => [form.vehicle_id, form.contract_type, form.start_date, form.end_date],
@@ -3043,7 +3057,59 @@ function onFormSubmit() {
                             </p>
                         </div>
                     </div>
+                    <h3 class="text-sm font-medium text-slate-700 pt-2">
+                        Tarification marché ASACI
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1"
+                                >Catégorie socio-professionnelle</label
+                            >
+                            <select
+                                v-model="form.socio_professional_category"
+                                :class="[inputClass, form.errors.socio_professional_category && inputErrorClass]"
+                            >
+                                <option value="">Valeur par défaut du compte ASACI</option>
+                                <option
+                                    v-for="opt in SOCIO_PROFESSIONAL_CATEGORIES"
+                                    :key="opt.value"
+                                    :value="opt.value"
+                                >
+                                    {{ opt.label }}
+                                </option>
+                            </select>
+                            <p v-if="form.errors.socio_professional_category" class="mt-1 text-sm text-red-600">
+                                {{ form.errors.socio_professional_category }}
+                            </p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1"
+                                >Nombre d'années sans sinistre</label
+                            >
+                            <input
+                                v-model.number="form.claim_free_years"
+                                type="number"
+                                min="0"
+                                max="99"
+                                placeholder="Non renseigné"
+                                :class="[inputClass, form.errors.claim_free_years && inputErrorClass]"
+                            />
+                            <p v-if="form.errors.claim_free_years" class="mt-1 text-sm text-red-600">
+                                {{ form.errors.claim_free_years }}
+                            </p>
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-500">
+                        Transmis à la plateforme ASACI, qui applique elle-même la réduction socio-professionnelle et la
+                        sinistralité.
+                    </p>
                     </template>
+                    <div
+                        v-if="premiumViolation || form.errors.prime_ttc"
+                        class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+                    >
+                        {{ premiumViolation || form.errors.prime_ttc }}
+                    </div>
                     <div class="flex flex-wrap gap-3 pt-2">
                         <button
                             v-if="!isEndorsementMode"
@@ -3056,7 +3122,7 @@ function onFormSubmit() {
                         <button
                             type="button"
                             class="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 disabled:opacity-50"
-                            :disabled="form.processing"
+                            :disabled="form.processing || !!premiumViolation"
                             @click.prevent="submitValidate()"
                         >
                             {{
@@ -3069,8 +3135,8 @@ function onFormSubmit() {
                         </button>
                         <button
                             type="button"
-                            class="px-4 py-2 border border-slate-200 text-slate-600 text-sm font-medium rounded-lg hover:bg-slate-50"
-                            :disabled="form.processing"
+                            class="px-4 py-2 border border-slate-200 text-slate-600 text-sm font-medium rounded-lg hover:bg-slate-50 disabled:opacity-50"
+                            :disabled="form.processing || !!premiumViolation"
                             @click="submitDraft"
                         >
                             Enregistrer en brouillon

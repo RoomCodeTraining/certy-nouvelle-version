@@ -21,12 +21,15 @@ use App\Models\VehicleCategory;
 use App\Models\VehicleGender;
 use App\Models\VehicleType;
 use App\Models\VehicleUsage;
+use App\Services\AsaciGatewayService;
+use App\Services\ContractPremiumGuard;
 use App\Services\ContractPricingService;
 use App\Services\ExternalService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
@@ -563,7 +566,8 @@ class ContractController extends Controller
             $this->authorizeClientVehicle($request, $validated['client_id'], $validated['second_vehicle_id']);
         }
         $override = $request->input('accessory_amount_override');
-        $contract = $action->execute($request->user(), $validated, $override);
+        // Transaction : si le contrôle ASACI (TTC > RC grille) échoue, le contrat n'est pas enregistré.
+        $contract = DB::transaction(fn () => $action->execute($request->user(), $validated, $override));
 
         if ($contract->status === Contract::STATUS_VALIDATED) {
             return redirect()->route('contracts.show', $contract)
@@ -644,6 +648,7 @@ class ContractController extends Controller
             'contract' => $contract,
             'can_edit_attestation' => $canEditAttestation,
             'has_attestation' => $hasAttestation,
+            'gateway' => app(AsaciGatewayService::class)->present($contract, $request->user()),
         ]);
     }
 
@@ -789,7 +794,7 @@ class ContractController extends Controller
             return redirect()->route('contracts.show', $contract)->with('error', 'Un contrat validé ne peut pas être modifié.');
         }
         $this->authorizeClientVehicle($request, $request->validated('client_id'), $request->validated('vehicle_id'));
-        $action->execute($contract, $request->validated(), $request->user());
+        DB::transaction(fn () => $action->execute($contract, $request->validated(), $request->user()));
 
         return redirect()->route('contracts.show', $contract)->with('success', 'Contrat mis à jour.');
     }
@@ -811,7 +816,12 @@ class ContractController extends Controller
             'reduction_on_profession_percent',
         ]);
 
-        $action->execute($contract, $data, $request->user());
+        try {
+            DB::transaction(fn () => $action->execute($contract, $data, $request->user()));
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return redirect()->route('contracts.show', $contract)
+                ->with('error', collect($e->errors())->flatten()->first());
+        }
 
         return redirect()->route('contracts.show', $contract)
             ->with('success', 'Réductions mises à jour.');
@@ -826,6 +836,10 @@ class ContractController extends Controller
         if ($contract->status !== Contract::STATUS_DRAFT) {
             return redirect()->route('contracts.show', $contract)
                 ->with('error', 'Seul un contrat en brouillon peut être validé.');
+        }
+        $premiumViolation = app(ContractPremiumGuard::class)->violation($contract);
+        if ($premiumViolation !== null) {
+            return redirect()->route('contracts.show', $contract)->with('error', $premiumViolation);
         }
         $update = ['status' => Contract::STATUS_VALIDATED];
         if (Schema::hasColumn('contracts', 'updated_by_id')) {

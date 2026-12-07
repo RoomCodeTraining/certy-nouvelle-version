@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Contract;
 use App\Services\PolicyNumberService;
+use App\Services\ContractPremiumGuard;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -117,8 +118,17 @@ class ExternalService
         }
 
         $typeSouscripteur = ($client->type ?? 'TAPP') === 'TAPM' ? 'TSPM' : 'TSPP';
-        $primeTtc = (int) ($contract->prime_ttc ?? $contract->total_amount ?? 0);
-        $primeRc = (int) ($contract->rc_amount ?? 0);
+        // RC déclarée = RC de la grille ; ASACI rejette si TTC <= RC : on bloque avant l'appel.
+        $premiumGuard = app(ContractPremiumGuard::class);
+        $premiumViolation = $premiumGuard->violation($contract);
+        if ($premiumViolation !== null) {
+            return [
+                'success' => false,
+                'errors' => [['title' => $premiumViolation, 'detail' => []]],
+            ];
+        }
+        $primeTtc = $premiumGuard->declaredTtcAmount($contract);
+        $primeRc = $premiumGuard->declaredRcAmount($contract);
         $primeNet = (int) ($contract->base_amount ?? 0) + $primeRc + (int) ($contract->defence_appeal_amount ?? 0) + (int) ($contract->person_transport_amount ?? 0) + (int) ($contract->accessory_amount ?? 0);
 
         $couleur = $this->couleurAttestationForContract($contract);

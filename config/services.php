@@ -53,4 +53,19 @@ return [
         'base_url' => env('ASACI_BASE_URL', 'https://api.asaci.ci'),
     ],
 
+    /*
+    | Gateway eAttestation CI v3 (parcours de souscription : lien magique, pièces, contrôle prime, paiement ASAPay).
+    | Token opaque fourni par l'équipe eAttestation CI (pas d'endpoint de login) et secret de signature des webhooks.
+    | organization_code = code de la compagnie du contrat ; office_code = code de l'entité de courtage
+    | (users.external_entity_code, synchronisé à la connexion ASACI ; office_code ci-dessous en secours).
+    */
+    'asaci_gateway' => [
+        'enabled' => (bool) env('ASACI_GATEWAY_ENABLED', false),
+        'base_url' => env('ASACI_GATEWAY_URL', 'https://ppgatewayv3.asacitech.com/api/v1'),
+        'token' => env('ASACI_GATEWAY_TOKEN'),
+        'office_code' => env('ASACI_GATEWAY_OFFICE_CODE'),
+        'webhook_secret' => env('ASACI_GATEWAY_WEBHOOK_SECRET'),
+        'timeout' => (int) env('ASACI_GATEWAY_TIMEOUT', 20),
+    ],
+
 ];

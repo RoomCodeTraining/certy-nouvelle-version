@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AsaciGatewayWebhookController;
 use App\Http\Controllers\Api\V1\Auth\LoginController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,3 +16,8 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::post('/v1/login', LoginController::class)->name('api.v1.login');
+
+// Webhook gateway ASACI (statuts du parcours de souscription), authentifié par signature HMAC.
+Route::post('/v1/webhooks/asaci-gateway', AsaciGatewayWebhookController::class)
+    ->middleware('throttle:120,1')
+    ->name('api.v1.webhooks.asaci-gateway');
