@@ -194,6 +194,18 @@ class AsaciGatewayTest extends TestCase
         $this->assertNotNull($contract->gateway_idempotency_key);
     }
 
+    public function test_organization_code_is_the_code_of_the_company_chosen_at_contract_creation(): void
+    {
+        $contract = $this->makeContract();
+        // Compagnie issue des rattachements ASACI (owner.code), choisie à la création du contrat
+        $chosen = Company::create(['name' => 'Compagnie choisie', 'code' => 'ASACI_CIE_042', 'is_active' => true]);
+        $contract->update(['company_id' => $chosen->id]);
+
+        $payload = app(AsaciGatewayService::class)->buildPayload($contract->fresh());
+
+        $this->assertSame('ASACI_CIE_042', $payload['organization_code']);
+    }
+
     public function test_office_code_falls_back_to_config_and_company_code_is_required(): void
     {
         $contract = $this->makeContract();
