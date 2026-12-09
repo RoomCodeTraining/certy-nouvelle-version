@@ -40,6 +40,7 @@ export function route(name, ...params) {
         'contracts.gateway.start': (id) => `/contracts/${id}/gateway/start`,
         'contracts.gateway.refresh': (id) => `/contracts/${id}/gateway/refresh`,
         'contracts.gateway.link': (id) => `/contracts/${id}/gateway/link`,
+        'contracts.gateway.cancel': (id) => `/contracts/${id}/gateway/cancel`,
         'contracts.gateway.premium': (id) => `/contracts/${id}/gateway/premium`,
         'contracts.gateway.payment': (id) => `/contracts/${id}/gateway/payment`,
         'contracts.destroy': (id) => `/contracts/${id}`,

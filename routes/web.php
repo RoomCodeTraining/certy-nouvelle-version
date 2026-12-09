@@ -97,6 +97,7 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::post('/contracts/{contract}/gateway/start', [ContractGatewayController::class, 'start'])->name('contracts.gateway.start');
     Route::post('/contracts/{contract}/gateway/refresh', [ContractGatewayController::class, 'refresh'])->name('contracts.gateway.refresh');
     Route::post('/contracts/{contract}/gateway/link', [ContractGatewayController::class, 'regenerateLink'])->name('contracts.gateway.link');
+    Route::post('/contracts/{contract}/gateway/cancel', [ContractGatewayController::class, 'cancel'])->name('contracts.gateway.cancel');
     Route::post('/contracts/{contract}/gateway/premium', [ContractGatewayController::class, 'premium'])->name('contracts.gateway.premium');
     Route::post('/contracts/{contract}/gateway/payment', [ContractGatewayController::class, 'payment'])->name('contracts.gateway.payment');
 

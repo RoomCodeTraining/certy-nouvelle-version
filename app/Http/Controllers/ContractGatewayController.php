@@ -86,6 +86,16 @@ class ContractGatewayController extends Controller
         return $this->run($contract, fn () => $this->gateway->regenerateLink($contract), 'Nouveau lien envoyé à l\'assuré (valable 24 h).');
     }
 
+    /** Annule la demande en cours pour en générer une nouvelle (nouveau lien, données à jour). */
+    public function cancel(Request $request, Contract $contract): RedirectResponse
+    {
+        $this->authorizeContract($request, $contract);
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:255']], [], ['reason' => 'motif']);
+
+        return $this->run($contract, fn () => $this->gateway->cancelSubscription($contract, $request->user(), $data['reason'] ?? null),
+            'Demande ASACI annulée : l\'ancien lien n\'est plus suivi. Vous pouvez générer un nouveau lien.');
+    }
+
     public function premium(Request $request, Contract $contract): RedirectResponse
     {
         $this->authorizeContract($request, $contract);

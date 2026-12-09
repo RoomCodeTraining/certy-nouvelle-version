@@ -340,6 +340,43 @@ class AsaciGatewayTest extends TestCase
         Http::assertSentCount(4);
     }
 
+    public function test_cancel_detaches_request_and_allows_a_new_link(): void
+    {
+        Http::fake();
+        $service = app(AsaciGatewayService::class);
+        $contract = $this->makeContract([
+            'gateway_request_id' => 'REQ1', 'gateway_status' => 'EN_ATTENTE_DOCUMENTS',
+            'gateway_magic_link' => 'https://gateway.test/m/old', 'gateway_idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ]);
+        $this->assertTrue($service->present($contract)['can_cancel']);
+
+        $service->cancelSubscription($contract, null, 'Énergie erronée');
+        $contract->refresh();
+
+        $this->assertNull($contract->gateway_request_id);
+        $this->assertNull($contract->gateway_magic_link);
+        $this->assertNull($contract->gateway_idempotency_key);
+        $this->assertSame('REQ1', $contract->metadata['gateway_cancelled_requests'][0]['request_id']);
+        $state = $service->present($contract);
+        $this->assertTrue($state['can_start']);
+        $this->assertSame('Énergie erronée', $state['last_cancelled']['reason']);
+
+        // Webhook de l'ancienne demande ignoré
+        $this->assertNull($service->applyWebhook(['request_id' => 'REQ1', 'to_status' => 'DOCUMENTS_RECUS']));
+        Http::assertNothingSent();
+    }
+
+    public function test_cancel_is_refused_once_payment_is_open(): void
+    {
+        $service = app(AsaciGatewayService::class);
+        $contract = $this->makeContract([
+            'gateway_request_id' => 'REQ1', 'gateway_status' => 'VALID', 'gateway_payment_link' => 'https://pay.test/x',
+        ]);
+        $this->assertFalse($service->present($contract)['can_cancel']);
+        $this->expectException(AsaciGatewayException::class);
+        $service->cancelSubscription($contract);
+    }
+
     public function test_helpers(): void
     {
         $start = Carbon::parse('2027-05-01');

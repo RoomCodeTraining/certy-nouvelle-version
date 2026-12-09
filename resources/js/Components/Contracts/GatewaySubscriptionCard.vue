@@ -189,6 +189,22 @@ function start() {
     });
 }
 
+/* ---------- Annulation de la demande en cours ---------- */
+const confirmCancel = ref(false);
+const cancelReason = ref("");
+function cancelRequest() {
+    if (busy.value) return;
+    busy.value = true;
+    router.post(route("contracts.gateway.cancel", props.contractId), { reason: cancelReason.value || null }, {
+        preserveScroll: true,
+        onSuccess: () => {
+            confirmCancel.value = false;
+            cancelReason.value = "";
+        },
+        onFinish: () => (busy.value = false),
+    });
+}
+
 async function copy(text, key) {
     if (!text) return;
     try {
@@ -215,6 +231,8 @@ const btnSuccess =
     "inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 transition-colors";
 const btnSecondary =
     "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors";
+const btnDanger =
+    "inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 transition-colors";
 const inputClass =
     "w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400";
 </script>
@@ -300,6 +318,17 @@ const inputClass =
             <p v-if="syncError" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{{ syncError }}</p>
 
             <!-- ===== Lancement ===== -->
+            <div
+                v-if="g.last_cancelled && stage === 'start'"
+                class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+                <p class="font-medium">
+                    Demande précédente annulée{{ g.last_cancelled.cancelled_at ? ` le ${formatDateTime(g.last_cancelled.cancelled_at)}` : "" }}{{ g.last_cancelled.cancelled_by_name ? ` par ${g.last_cancelled.cancelled_by_name}` : "" }}
+                </p>
+                <p v-if="g.last_cancelled.reason">Motif : {{ g.last_cancelled.reason }}</p>
+                <p class="text-amber-800">L'ancien lien n'est plus suivi. Corrigez si besoin le contrat ou le véhicule, puis générez un nouveau lien ci-dessous.</p>
+            </div>
+
             <template v-if="stage === 'start' || stage === 'restart'">
                 <div>
                     <h3 class="text-base font-semibold text-slate-900">
@@ -420,7 +449,7 @@ const inputClass =
                         {{ copied === "magic" ? "Lien copié ✓" : "Copier le lien" }}
                     </button>
                     <button type="button" :class="btnSecondary" :disabled="busy" @click="post('contracts.gateway.link')">
-                        Renvoyer un nouveau lien
+                        Renvoyer le lien (même demande)
                     </button>
                 </div>
             </template>
@@ -543,6 +572,35 @@ const inputClass =
             <!-- ===== Erreur de transmission / inconnu ===== -->
             <div v-else-if="status === 'ERREUR_TRANSMISSION'" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
                 Les pièces n'ont pas pu être transmises au service de vérification. Relancez une nouvelle demande.
+            </div>
+
+            <!-- Annuler la demande en cours et en générer une nouvelle -->
+            <div v-if="g.can_cancel" class="rounded-xl border border-dashed border-slate-200 p-4">
+                <div v-if="!confirmCancel" class="flex flex-wrap items-center justify-between gap-3">
+                    <p class="text-xs text-slate-500">
+                        Mauvaises informations envoyées, lien perdu ou erroné ? Annulez cette demande pour en générer une nouvelle.
+                    </p>
+                    <button type="button" :class="btnDanger" :disabled="busy" @click="confirmCancel = true">
+                        Annuler et générer un nouveau lien
+                    </button>
+                </div>
+                <div v-else class="space-y-3">
+                    <p class="text-sm font-medium text-slate-800">Annuler la demande {{ g.request_id }} ?</p>
+                    <p class="text-xs text-slate-500">
+                        L'ancien lien ne sera plus suivi (les pièces déposées dessus seront ignorées). Vous pourrez ensuite
+                        corriger le contrat ou le véhicule et générer un nouveau lien.
+                    </p>
+                    <input v-model="cancelReason" type="text" maxlength="255" placeholder="Motif (facultatif)" :class="inputClass" />
+                    <p v-if="errors.reason" class="text-sm text-red-600">{{ errors.reason }}</p>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" :class="btnDanger" :disabled="busy" @click="cancelRequest">
+                            {{ busy ? "Annulation…" : "Confirmer l'annulation" }}
+                        </button>
+                        <button type="button" :class="btnSecondary" :disabled="busy" @click="confirmCancel = false">
+                            Garder la demande
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <!-- Récapitulatif + rappel ASACI -->

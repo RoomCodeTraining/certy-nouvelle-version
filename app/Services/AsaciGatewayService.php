@@ -87,9 +87,18 @@ class AsaciGatewayService
         $data = $contract->gateway_data ?? [];
         $meta = is_array($contract->metadata) ? $contract->metadata : [];
 
+        $lastCancelled = collect($meta['gateway_cancelled_requests'] ?? [])->last();
+
         return [
             'enabled' => true,
             'can_start' => $canStart,
+            'can_cancel' => ! $canStart && $this->cancelBlockReason($contract) === null,
+            'last_cancelled' => is_array($lastCancelled) && ! $contract->gateway_request_id ? [
+                'request_id' => $lastCancelled['request_id'] ?? null,
+                'cancelled_at' => $lastCancelled['cancelled_at'] ?? null,
+                'cancelled_by_name' => $lastCancelled['cancelled_by_name'] ?? null,
+                'reason' => $lastCancelled['reason'] ?? null,
+            ] : null,
             'request_id' => $contract->gateway_request_id,
             'status' => $contract->gateway_status,
             'status_label' => self::statusLabel($contract->gateway_status),
@@ -487,6 +496,86 @@ class AsaciGatewayService
                 ?? $contract->gateway_magic_link_expires_at,
             'gateway_synced_at' => now(),
         ])->saveQuietly();
+
+        return $contract;
+    }
+
+    /**
+     * Raison pour laquelle la demande en cours ne peut pas être annulée (null = annulation possible).
+     * Une fois le paiement ASAPay ouvert ou l'attestation émise, la demande doit aller à son terme.
+     */
+    public function cancelBlockReason(Contract $contract): ?string
+    {
+        if (! $contract->gateway_request_id) {
+            return 'Aucune demande de souscription ASACI en cours pour ce contrat.';
+        }
+        if ($contract->attestation_number !== null || $contract->attestation_link !== null
+            || $contract->gateway_status === 'CLOTURE') {
+            return 'L\'attestation est déjà émise : la demande ASACI ne peut plus être annulée.';
+        }
+        $payment = ($contract->gateway_data ?? [])['settlement']['payment'] ?? null;
+        $paid = is_array($payment) && (($payment['paid'] ?? false) === true || ($payment['status'] ?? null) === 'PAID');
+        if ($paid || $contract->gateway_payment_link) {
+            return 'Le paiement ASAPay est déjà ouvert : la demande ASACI ne peut plus être annulée.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Annule la demande en cours côté application pour pouvoir en générer une nouvelle (lien neuf, données à jour).
+     *
+     * La gateway n'expose pas d'annulation : la demande est détachée du contrat et archivée dans
+     * metadata.gateway_cancelled_requests. L'ancien lien n'est plus suivi (ni polling ni webhook) et
+     * expire de lui-même côté ASACI.
+     *
+     * @throws AsaciGatewayException
+     */
+    public function cancelSubscription(Contract $contract, ?User $user = null, ?string $reason = null): Contract
+    {
+        $this->ensureEnabled();
+
+        // Même verrou que le polling : pas de resynchronisation concurrente qui réécrirait l'ancien statut.
+        $lock = Cache::lock('asaci-gateway-poll-'.$contract->id, 15);
+        if (! $lock->block(5)) {
+            throw new AsaciGatewayException('Synchronisation ASACI en cours, réessayez dans quelques secondes.');
+        }
+
+        try {
+            $contract->refresh();
+            if ($blocked = $this->cancelBlockReason($contract)) {
+                throw new AsaciGatewayException($blocked);
+            }
+
+            $meta = is_array($contract->metadata) ? $contract->metadata : [];
+            $meta['gateway_cancelled_requests'] = array_values(array_merge($meta['gateway_cancelled_requests'] ?? [], [[
+                'request_id' => $contract->gateway_request_id,
+                'status' => $contract->gateway_status,
+                'created_magic_link_expires_at' => $contract->gateway_magic_link_expires_at?->toIso8601String(),
+                'cancelled_at' => now()->toIso8601String(),
+                'cancelled_by' => $user?->id,
+                'cancelled_by_name' => $user?->name,
+                'reason' => $reason !== null && trim($reason) !== '' ? trim($reason) : null,
+            ]]));
+
+            $contract->forceFill([
+                'metadata' => $meta,
+                'gateway_request_id' => null,
+                // Nouvelle clé à la prochaine demande : sinon la gateway renverrait l'ancienne (idempotence).
+                'gateway_idempotency_key' => null,
+                'gateway_status' => null,
+                'gateway_magic_link' => null,
+                'gateway_magic_link_expires_at' => null,
+                'gateway_payment_link' => null,
+                'gateway_amount_due' => null,
+                'gateway_declared_rc' => null,
+                'gateway_declared_ttc' => null,
+                'gateway_data' => null,
+                'gateway_synced_at' => null,
+            ])->saveQuietly();
+        } finally {
+            $lock->release();
+        }
 
         return $contract;
     }
