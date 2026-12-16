@@ -13,7 +13,7 @@ class SaveAsaciConnectionRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return (bool) $this->user()?->isRoot();
+        return (bool) $this->user()?->canManageAsaciConnection();
     }
 
     protected function prepareForValidation(): void

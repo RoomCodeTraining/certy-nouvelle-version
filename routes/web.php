@@ -45,12 +45,16 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::middleware('root')->group(function () {
         Route::get('/settings/profile', [ProfileController::class, 'edit'])->name('settings.profile');
         Route::put('/settings/profile', [ProfileController::class, 'update']);
-        Route::get('/settings/asaci', [AsaciConnectionController::class, 'edit'])->name('settings.asaci.edit');
-        Route::put('/settings/asaci', [AsaciConnectionController::class, 'update'])->name('settings.asaci.update');
         Route::get('/settings/report-period', [ReportSettingController::class, 'edit'])->name('settings.report-period.edit');
         Route::put('/settings/report-period', [ReportSettingController::class, 'update'])->name('settings.report-period.update');
         Route::get('/settings/certy-ia', [CertyIaSettingsController::class, 'edit'])->name('settings.certy-ia.edit');
         Route::put('/settings/certy-ia', [CertyIaSettingsController::class, 'update'])->name('settings.certy-ia.update');
+    });
+
+    // Connexion ASACI du cabinet : administrateur du cabinet (main_office_admin ou broker_admin)
+    Route::middleware('can.manage.asaci_connection')->group(function () {
+        Route::get('/settings/asaci', [AsaciConnectionController::class, 'edit'])->name('settings.asaci.edit');
+        Route::put('/settings/asaci', [AsaciConnectionController::class, 'update'])->name('settings.asaci.update');
     });
 
     // CRUD Clients

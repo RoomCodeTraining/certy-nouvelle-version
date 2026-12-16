@@ -65,6 +65,14 @@ class User extends Authenticatable
             || str_contains($name, 'office_admin');
     }
 
+    /**
+     * broker_admin = Administrateur courtier (ASACI). Saisit l'accès ASACI du cabinet, sans l'accès global du root.
+     */
+    public function canManageAsaciConnection(): bool
+    {
+        return $this->isRoot() || strtolower(trim((string) $this->user_role_code)) === 'broker_admin';
+    }
+
     public function organizations(): BelongsToMany
     {
         return $this->belongsToMany(Organization::class, 'organization_user')

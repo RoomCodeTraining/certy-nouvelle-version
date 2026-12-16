@@ -102,6 +102,7 @@ function onLogoError() {
 }
 
 const isRoot = computed(() => !!auth?.user?.is_root);
+const canManageAsaciConnection = computed(() => !!auth?.user?.can_manage_asaci_connection);
 const canManageUtilisateurs = computed(
     () => !!auth?.user?.can_manage_utilisateurs,
 );
@@ -171,10 +172,10 @@ const digitalItems = computed(() => {
 
 const settingsItems = computed(() => {
     const items = [
-        { href: "/settings/profile", label: "Profil", icon: "user" },
         { href: "/settings/asaci", label: "Connexion ASACI", icon: "external" },
     ];
     if (isRoot.value) {
+        items.unshift({ href: "/settings/profile", label: "Profil", icon: "user" });
         items.push({
             href: "/settings/report-period",
             label: "Export production",
@@ -596,8 +597,8 @@ const iconPaths = {
                             </div>
                         </Transition>
                     </div>
-                    <!-- Paramètres (dépliable) — réservé aux utilisateurs root -->
-                    <div v-if="isRoot" class="pt-1">
+                    <!-- Paramètres (dépliable) — administrateurs ; root pour les autres réglages -->
+                    <div v-if="canManageAsaciConnection" class="pt-1">
                         <button
                             type="button"
                             class="flex items-center gap-2.5 px-3 py-2.5 text-sm w-full text-left rounded-lg transition-colors"
@@ -1156,7 +1157,7 @@ const iconPaths = {
                                     {{ d.label }}
                                 </Link>
                             </div>
-                            <div v-if="isRoot" class="pt-2 space-y-0.5">
+                            <div v-if="canManageAsaciConnection" class="pt-2 space-y-0.5">
                                 <p
                                     class="px-3 py-1.5 text-xs font-medium text-slate-400 uppercase tracking-wider"
                                 >
