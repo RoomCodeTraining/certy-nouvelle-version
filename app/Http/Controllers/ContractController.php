@@ -2,33 +2,24 @@
 
 namespace App\Http\Controllers;
 
-use App\Actions\StoreContractAction;
 use App\Actions\UpdateContractAction;
-use App\Http\Requests\ContractPreviewRequest;
-use App\Http\Requests\StoreContractRequest;
+use App\Enums\EndorsementTypeEnum;
+use App\Events\ContractValidated;
 use App\Http\Requests\UpdateContractReductionsRequest;
 use App\Http\Requests\UpdateContractRequest;
-use App\Models\CirculationZone;
 use App\Models\Client;
-use App\Models\Color;
 use App\Models\Company;
 use App\Models\Contract;
-use App\Models\EnergySource;
-use App\Models\OptionalGuarantee;
 use App\Models\Vehicle;
-use App\Models\VehicleBrand;
-use App\Models\VehicleCategory;
-use App\Models\VehicleGender;
-use App\Models\VehicleType;
-use App\Models\VehicleUsage;
-use App\Services\ContractPricingService;
+use App\Services\Asaci\AsaciContracts;
+use App\Services\Asaci\AsaciException;
 use App\Services\ExternalService;
 use Barryvdh\DomPDF\Facade\Pdf;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
@@ -270,6 +261,7 @@ class ContractController extends Controller
             'active' => 'Actif',
             'cancelled' => 'Annulé',
             'expired' => 'Expiré',
+            'suspended' => 'Suspendu',
         ];
 
         $hasPolicyNumber = Schema::hasColumn('contracts', 'policy_number');
@@ -402,175 +394,42 @@ class ContractController extends Controller
         ]);
     }
 
-    public function create(Request $request): Response
-    {
-        $user = $request->user();
-        $clients = Client::accessibleBy($user)
-            ->with('vehicles:id,client_id,registration_number,pricing_type,payload_capacity,new_value,replacement_value')
-            ->orderBy('full_name')
-            ->get(['id', 'full_name']);
-        $optionalGuaranteesEnabled = (bool) config('app.optional_guarantees_enabled', true);
-        $optionalGuarantees = $optionalGuaranteesEnabled
-            ? OptionalGuarantee::orderBy('sort_order')
-                ->orderBy('id')
-                ->get(['id', 'code', 'label', 'rate', 'base', 'enabled', 'sort_order'])
-            : collect();
-        $companies = $this->companiesForUser($request);
-
-        $initialVehicleId = $request->filled('vehicle_id')
-            ? (Vehicle::accessibleBy($user)->where('id', $request->vehicle_id)->exists() ? (int) $request->vehicle_id : null)
-            : null;
-
-        $parentContract = null;
-        $creationMode = $request->input('mode') === 'endorsement' ? 'endorsement' : 'renewal';
-        if ($request->filled('parent_id')) {
-            $parent = Contract::find($request->parent_id);
-            if ($parent && Contract::accessibleBy($user)->where('id', $parent->id)->exists()) {
-                $parentContract = $parent->only(['id', 'client_id', 'vehicle_id', 'company_id', 'contract_type', 'end_date']);
-                $parentContract['creation_mode'] = $creationMode;
-                if (! empty($parentContract['end_date'])) {
-                    $parentContract['end_date'] = $parent->end_date->format('Y-m-d');
-                }
-                // Avenant : reprendre les montants du contrat parent (sinon la grille est recalculée sur une période raccourcie → prime TTC différente).
-                if ($creationMode === 'endorsement') {
-                    $parentContract = array_merge($parentContract, [
-                        'reference' => $parent->reference,
-                        'policy_number' => Schema::hasColumn('contracts', 'policy_number') ? $parent->policy_number : null,
-                        'start_date' => $parent->start_date?->format('Y-m-d'),
-                        'base_amount' => $parent->base_amount,
-                        'rc_amount' => $parent->rc_amount,
-                        'defence_appeal_amount' => $parent->defence_appeal_amount,
-                        'person_transport_amount' => $parent->person_transport_amount,
-                        'accessory_amount' => $parent->accessory_amount,
-                        'taxes_amount' => $parent->taxes_amount,
-                        'fga_amount' => $parent->fga_amount,
-                        'cedeao_amount' => $parent->cedeao_amount,
-                        'cp_amount' => $parent->cp_amount,
-                        'optional_guarantees_amount' => $parent->optional_guarantees_amount,
-                        'reduction_amount' => $parent->reduction_amount,
-                        'reduction_bns' => $parent->reduction_bns,
-                        'reduction_on_commission' => $parent->reduction_on_commission,
-                        'reduction_on_profession_percent' => $parent->reduction_on_profession_percent,
-                        'reduction_on_profession_amount' => $parent->reduction_on_profession_amount,
-                        'company_accessory' => $parent->company_accessory,
-                        'agency_accessory' => $parent->agency_accessory,
-                        'commission_amount' => $parent->commission_amount,
-                        'total_amount' => $parent->total_amount,
-                        'prime_ttc' => $parent->prime_ttc,
-                        'metadata' => $parent->metadata,
-                    ]);
-                }
-            }
-        }
-
-        return Inertia::render('Contracts/Create', [
-            'clients' => $clients,
-            'initialVehicleId' => $initialVehicleId,
-            'companies' => $companies,
-            'contractTypes' => $this->contractTypes(),
-            'durationOptions' => $this->durationOptions(),
-            'parentContract' => $parentContract,
-            'typeAssureOptions' => [
-                ['value' => Client::TYPE_TAPP, 'label' => 'Personne physique (TAPP)'],
-                ['value' => Client::TYPE_TAPM, 'label' => 'Personne morale (TAPM)'],
-            ],
-            'vehicleBrands' => VehicleBrand::with('models:id,vehicle_brand_id,name')->get(['id', 'name']),
-            'circulationZones' => CirculationZone::orderBy('name')->get(['id', 'name', 'code']),
-            'energySources' => EnergySource::orderBy('name')->get(['id', 'name', 'code']),
-            'vehicleUsages' => VehicleUsage::orderBy('name')->get(['id', 'name', 'code']),
-            'vehicleTypes' => VehicleType::orderBy('name')->get(['id', 'name', 'code']),
-            'vehicleCategories' => VehicleCategory::orderBy('name')->get(['id', 'name', 'code']),
-            'vehicleGenders' => VehicleGender::orderBy('name')->get(['id', 'name', 'code']),
-            'colors' => Color::orderBy('name')->get(['id', 'name', 'code']),
-            'optionalGuaranteesConfig' => $optionalGuarantees,
-            'optionalGuaranteesEnabled' => $optionalGuaranteesEnabled,
-        ]);
-    }
-
     /**
-     * Redirige vers la création d'un contrat en renouvellement (contrat enfant du contrat donné).
+     * Renouvellement : avenant de la police ASACI, ou nouvelle affaire reprenant le client et le véhicule
+     * d'un contrat qui n'a pas été émis par la plateforme.
      */
     public function renew(Request $request, Contract $contract): RedirectResponse
     {
         $this->authorizeContract($request, $contract);
 
-        return redirect()->route('contracts.create', ['parent_id' => $contract->id]);
+        return $contract->isFromAsaci()
+            ? redirect()->route('contracts.endorse', ['contract' => $contract, 'type' => EndorsementTypeEnum::Renewal->value])
+            : redirect()->route('contracts.create', ['parent_id' => $contract->id]);
     }
 
     /**
-     * Redirige vers la création d'un avenant (contrat enfant du contrat donné).
-     * L'avenant reprend les infos du parent avec date d'effet = aujourd'hui
-     * et date d'échéance = celle du contrat parent.
+     * Document ASACI du contrat (l'attestation par défaut), redemandé à la plateforme : ses liens expirent.
      */
-    public function endorse(Request $request, Contract $contract): RedirectResponse
+    public function asaciDocument(Request $request, Contract $contract, AsaciContracts $contracts): HttpResponse
     {
         $this->authorizeContract($request, $contract);
+        abort_unless($contract->isFromAsaci(), 404);
 
-        return redirect()->route('contracts.create', [
-            'parent_id' => $contract->id,
-            'mode' => 'endorsement',
+        try {
+            $file = $contracts->download($contract, $request->query('document'));
+        } catch (AsaciException $exception) {
+            return redirect()->route('contracts.show', $contract)->with('error', $exception->getMessage());
+        }
+
+        $type = $file['response']->header('Content-Type') ?: 'application/pdf';
+        $name = Str::slug(pathinfo($file['name'], PATHINFO_FILENAME)) ?: 'document';
+        $extension = pathinfo($file['name'], PATHINFO_EXTENSION) ?: (str_contains($type, 'image/') ? Str::after($type, 'image/') : 'pdf');
+
+        return response($file['response']->body(), 200, [
+            'Content-Type' => $type,
+            'Content-Disposition' => 'inline; filename="'.$name.'.'.$extension.'"',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
-    }
-
-    /**
-     * Prévisualisation du calcul de prime (appelée en AJAX pour le récap dynamique).
-     */
-    public function preview(ContractPreviewRequest $request): JsonResponse
-    {
-        $validated = $request->validated();
-        $vehicle = Vehicle::with('energySource')->findOrFail($validated['vehicle_id']);
-        if (! Vehicle::accessibleBy($request->user())->where('id', $vehicle->id)->exists()) {
-            abort(403);
-        }
-
-        $contract = new Contract([
-            'vehicle_id' => $vehicle->id,
-            'client_id' => $vehicle->client_id,
-            'contract_type' => $validated['contract_type'],
-            'start_date' => $validated['start_date'],
-            'end_date' => $validated['end_date'],
-        ]);
-        $contract->setRelation('vehicle', $vehicle);
-
-        $amounts = app(ContractPricingService::class)->calculate($contract);
-        if (empty($amounts)) {
-            return response()->json([
-                'prime_amount' => null,
-                'accessory_amount' => null,
-                'total_premium' => null,
-                'amounts' => [],
-            ]);
-        }
-
-        $primeWithoutAccessory = $amounts['base_amount'] + $amounts['rc_amount'] + $amounts['defence_appeal_amount']
-            + $amounts['person_transport_amount'] + $amounts['taxes_amount'] + $amounts['cedeao_amount']
-            + ($amounts['cp_amount'] ?? 0) + $amounts['fga_amount'];
-        $totalPremium = $primeWithoutAccessory + $amounts['accessory_amount'];
-
-        return response()->json([
-            'prime_amount' => $primeWithoutAccessory,
-            'accessory_amount' => $amounts['accessory_amount'],
-            'total_premium' => $totalPremium,
-            'amounts' => $amounts,
-        ]);
-    }
-
-    public function store(StoreContractRequest $request, StoreContractAction $action): RedirectResponse
-    {
-        $validated = $request->validated();
-        $this->authorizeClientVehicle($request, $validated['client_id'], $validated['vehicle_id']);
-        if (! empty($validated['second_vehicle_id'])) {
-            $this->authorizeClientVehicle($request, $validated['client_id'], $validated['second_vehicle_id']);
-        }
-        $override = $request->input('accessory_amount_override');
-        $contract = $action->execute($request->user(), $validated, $override);
-
-        if ($contract->status === Contract::STATUS_VALIDATED) {
-            return redirect()->route('contracts.show', $contract)
-                ->with('success', 'Contrat validé. Vous pouvez générer l\'attestation digitale ou consulter le contrat en PDF.');
-        }
-
-        return redirect()->route('contracts.index')->with('success', 'Contrat enregistré en brouillon.');
     }
 
     public function show(Request $request, Contract $contract): Response|RedirectResponse
@@ -644,6 +503,13 @@ class ContractController extends Controller
             'contract' => $contract,
             'can_edit_attestation' => $canEditAttestation,
             'has_attestation' => $hasAttestation,
+            'asaciDocuments' => Inertia::defer(function () use ($contract): ?array {
+                try {
+                    return $contract->isFromAsaci() ? app(AsaciContracts::class)->documents($contract) : null;
+                } catch (AsaciException) {
+                    return null;
+                }
+            }),
         ]);
     }
 
@@ -753,6 +619,9 @@ class ContractController extends Controller
     public function edit(Request $request, Contract $contract): Response|RedirectResponse
     {
         $this->authorizeContract($request, $contract);
+        if ($contract->isFromAsaci()) {
+            return $this->onlyByEndorsement($contract);
+        }
         if (in_array($contract->status, [Contract::STATUS_VALIDATED, Contract::STATUS_ACTIVE], true)) {
             return redirect()->route('contracts.show', $contract)->with('error', 'Un contrat validé ne peut pas être modifié.');
         }
@@ -785,6 +654,9 @@ class ContractController extends Controller
     public function update(UpdateContractRequest $request, Contract $contract, UpdateContractAction $action): RedirectResponse
     {
         $this->authorizeContract($request, $contract);
+        if ($contract->isFromAsaci()) {
+            return $this->onlyByEndorsement($contract);
+        }
         if (in_array($contract->status, [Contract::STATUS_VALIDATED, Contract::STATUS_ACTIVE], true)) {
             return redirect()->route('contracts.show', $contract)->with('error', 'Un contrat validé ne peut pas être modifié.');
         }
@@ -800,6 +672,9 @@ class ContractController extends Controller
     public function updateReductions(UpdateContractReductionsRequest $request, Contract $contract, UpdateContractAction $action): RedirectResponse
     {
         $this->authorizeContract($request, $contract);
+        if ($contract->isFromAsaci()) {
+            return $this->onlyByEndorsement($contract);
+        }
 
         if (! $request->user() || ! $request->user()->isRoot()) {
             abort(403);
@@ -823,6 +698,9 @@ class ContractController extends Controller
     public function validate(Request $request, Contract $contract): RedirectResponse
     {
         $this->authorizeContract($request, $contract);
+        if ($contract->isFromAsaci()) {
+            return $this->onlyByEndorsement($contract);
+        }
         if ($contract->status !== Contract::STATUS_DRAFT) {
             return redirect()->route('contracts.show', $contract)
                 ->with('error', 'Seul un contrat en brouillon peut être validé.');
@@ -832,7 +710,7 @@ class ContractController extends Controller
             $update['updated_by_id'] = $request->user()->id;
         }
         $contract->update($update);
-        Event::dispatch(new \App\Events\ContractValidated($contract, $request->user()));
+        Event::dispatch(new ContractValidated($contract, $request->user()));
 
         return redirect()->route('contracts.show', $contract)
             ->with('success', 'Contrat validé. Vous pouvez générer l\'attestation ou consulter le contrat en PDF.');
@@ -841,6 +719,9 @@ class ContractController extends Controller
     public function cancel(Request $request, Contract $contract): RedirectResponse
     {
         $this->authorizeContract($request, $contract);
+        if ($contract->isFromAsaci()) {
+            return $this->onlyByEndorsement($contract);
+        }
         if (! in_array($contract->status, [Contract::STATUS_DRAFT, Contract::STATUS_VALIDATED, Contract::STATUS_ACTIVE], true)) {
             return redirect()->route('contracts.show', $contract)->with('error', 'Ce contrat ne peut pas être annulé.');
         }
@@ -859,6 +740,9 @@ class ContractController extends Controller
     public function markAttestationIssued(Request $request, Contract $contract): RedirectResponse
     {
         $this->authorizeContract($request, $contract);
+        if ($contract->isFromAsaci()) {
+            return $this->onlyByEndorsement($contract);
+        }
         if (! in_array($contract->status, [Contract::STATUS_VALIDATED, Contract::STATUS_ACTIVE], true)) {
             return redirect()->route('contracts.show', $contract)->with('error', 'Seul un contrat validé ou actif peut avoir une attestation.');
         }
@@ -874,6 +758,9 @@ class ContractController extends Controller
     public function generateAttestation(Request $request, Contract $contract, ExternalService $externalService): RedirectResponse
     {
         $this->authorizeContract($request, $contract);
+        if ($contract->isFromAsaci()) {
+            return $this->onlyByEndorsement($contract);
+        }
 
         if (! in_array($contract->status, [Contract::STATUS_VALIDATED, Contract::STATUS_ACTIVE], true)) {
             return redirect()->route('contracts.show', $contract)
@@ -928,14 +815,10 @@ class ContractController extends Controller
         ];
     }
 
-    private function durationOptions(): array
+    /** Un contrat émis par la plateforme ASACI ne change que par avenant. */
+    private function onlyByEndorsement(Contract $contract): RedirectResponse
     {
-        return [
-            ['value' => '1_month', 'label' => 'Mensuel (1 mois)'],
-            ['value' => '3_months', 'label' => 'Trimestriel (3 mois)'],
-            ['value' => '6_months', 'label' => 'Semestriel (6 mois)'],
-            ['value' => '12_months', 'label' => 'Annuel (12 mois)'],
-        ];
+        return redirect()->route('contracts.show', $contract)->with('error', 'Ce contrat est géré par la plateforme ASACI : passez par un avenant.');
     }
 
     private function authorizeContract(Request $request, Contract $contract): void

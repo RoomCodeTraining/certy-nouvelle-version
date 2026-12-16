@@ -131,13 +131,6 @@ const columns = [
         return expiresSoon(row.end_date, row.status) ? `${d} (proche)` : d;
     }},
     {
-        key: 'prime_nette',
-        label: 'Prime nette',
-        getValue: (row) => primeNette(row) != null ? Number(primeNette(row)).toLocaleString('fr-FR') + ' FCFA' : '—',
-        class: 'text-right',
-        cellClass: 'tabular-nums text-right',
-    },
-    {
         key: 'prime_ttc',
         label: 'Prime TTC',
         sortKey: 'total_amount',
@@ -250,8 +243,12 @@ function statusLabelFor(status) {
 function canEdit(row) {
     return row.status === 'draft';
 }
+/** Un avenant ne se renouvelle pas : c'est son contrat d'origine qui se renouvelle. */
+function canRenew(row) {
+    return row.status !== 'draft' && !row.endorsement_type;
+}
 function canCancel(row) {
-    return ['draft', 'validated', 'active'].includes(row.status);
+    return !row.asaci_id && ['draft', 'validated', 'active'].includes(row.status);
 }
 const { confirm: confirmDialog } = useConfirm();
 function cancel(contract, label) {
@@ -281,10 +278,16 @@ function cancel(contract, label) {
                         Exporter Excel
                     </a>
                     <Link
+                        :href="route('contracts.endorse.select')"
+                        class="inline-flex items-center justify-center w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-3 sm:py-2 rounded-xl sm:rounded-lg border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-50"
+                    >
+                        Nouvel avenant
+                    </Link>
+                    <Link
                         :href="route('contracts.create')"
                         class="inline-flex items-center justify-center w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-3 sm:py-2 bg-slate-900 text-white text-sm font-medium rounded-xl sm:rounded-lg hover:bg-slate-800"
                     >
-                        Nouveau contrat
+                        Nouvelle affaire
                     </Link>
                 </template>
             </PageHeader>
@@ -362,6 +365,7 @@ function cancel(contract, label) {
                 <option value="validated" :selected="filters?.status === 'validated'">Validé</option>
                 <option value="active" :selected="filters?.status === 'active'">Actif</option>
                 <option value="cancelled" :selected="filters?.status === 'cancelled'">Annulé</option>
+                <option value="suspended" :selected="filters?.status === 'suspended'">Suspendu</option>
                 <option value="expired" :selected="filters?.status === 'expired'">Expiré</option>
             </select>
             <div class="flex items-center gap-2">
@@ -440,7 +444,7 @@ function cancel(contract, label) {
                     <div class="flex flex-wrap gap-2 mt-2 pt-2 border-t border-slate-100">
                         <DataTableAction label="Voir" :to="route('contracts.show', row.id)" icon="eye" />
                         <DataTableAction label="PDF" :href="route('contracts.pdf', row.id)" icon="download" external />
-                        <DataTableAction v-if="row.status !== 'draft'" label="Renouveler" :to="route('contracts.renew', row.id)" icon="refresh" />
+                        <DataTableAction v-if="canRenew(row)" label="Renouveler" :to="route('contracts.renew', row.id)" icon="refresh" />
                         <DataTableAction v-if="canEdit(row)" label="Modifier" :to="route('contracts.edit', row.id)" icon="edit" />
                         <DataTableAction
                             v-if="canCancel(row)"
@@ -454,7 +458,7 @@ function cancel(contract, label) {
                 <EmptyState
                     v-if="!(contracts?.data?.length)"
                     title="Aucun contrat"
-                    description="Créez votre premier contrat après avoir ajouté un client et un véhicule."
+                    description="Commencez par une nouvelle affaire."
                     cta-label="Créer un contrat"
                     :cta-href="route('contracts.create')"
                     icon="credit"
@@ -476,7 +480,7 @@ function cancel(contract, label) {
                     <template #actions="{ row }">
                         <DataTableAction label="Voir le détail" :to="route('contracts.show', row.id)" icon="eye" />
                         <DataTableAction label="Télécharger le contrat (PDF)" :href="route('contracts.pdf', row.id)" icon="download" external />
-                        <DataTableAction v-if="row.status !== 'draft'" label="Renouveler" :to="route('contracts.renew', row.id)" icon="refresh" />
+                        <DataTableAction v-if="canRenew(row)" label="Renouveler" :to="route('contracts.renew', row.id)" icon="refresh" />
                         <DataTableAction v-if="canEdit(row)" label="Modifier" :to="route('contracts.edit', row.id)" icon="edit" />
                         <DataTableAction
                             v-if="canCancel(row)"
@@ -489,7 +493,7 @@ function cancel(contract, label) {
                     <template #empty>
                         <EmptyState
                             title="Aucun contrat"
-                            description="Créez votre premier contrat après avoir ajouté un client et un véhicule."
+                            description="Commencez par une nouvelle affaire."
                             cta-label="Créer un contrat"
                             :cta-href="route('contracts.create')"
                             icon="credit"

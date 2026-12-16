@@ -100,7 +100,7 @@ function getRowClass(row) {
                             v-for="col in columns"
                             :key="col.key"
                             scope="col"
-                            class="h-11 px-4 text-left align-middle font-medium text-slate-600"
+                            class="h-11 px-3 text-left align-middle font-medium text-slate-600"
                             :class="[col.class ?? '', col.sortKey && sortBaseUrl ? 'cursor-pointer select-none hover:text-slate-900 hover:bg-slate-100/80 rounded' : '']"
                         >
                             <Link
@@ -116,7 +116,7 @@ function getRowClass(row) {
                             </Link>
                             <span v-else>{{ col.label }}</span>
                         </th>
-                        <th v-if="$slots.actions" scope="col" class="h-11 w-[1%] min-w-[7rem] px-4 text-right align-middle font-medium text-slate-600 whitespace-nowrap">
+                        <th v-if="$slots.actions" scope="col" class="h-11 w-[1%] min-w-[7rem] px-3 text-right align-middle font-medium text-slate-600 whitespace-nowrap">
                             <span class="sr-only">Actions</span>
                         </th>
                     </tr>
@@ -130,7 +130,7 @@ function getRowClass(row) {
                         <td
                             v-for="col in columns"
                             :key="col.key"
-                            class="p-4 align-middle"
+                            class="px-3 py-4 align-middle"
                             :class="col.cellClass ?? ''"
                         >
                             <template v-if="col.type === 'link' && col.href && col.href(row)">
@@ -162,7 +162,7 @@ function getRowClass(row) {
                                 <span class="text-slate-700">{{ getCellValue(row, col) }}</span>
                             </template>
                         </td>
-                        <td v-if="$slots.actions" class="p-4 align-middle text-right whitespace-nowrap">
+                        <td v-if="$slots.actions" class="px-3 py-4 align-middle text-right whitespace-nowrap">
                             <div class="flex items-center justify-end gap-0.5">
                                 <slot name="actions" :row="row" />
                             </div>

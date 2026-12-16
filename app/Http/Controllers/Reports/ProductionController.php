@@ -210,7 +210,7 @@ class ProductionController extends Controller
 
         $query = Contract::query()
             ->with(['createdBy:id,name'])
-            ->where('status', Contract::STATUS_VALIDATED)
+            ->whereIn('status', Contract::PRODUCTION_STATUSES)
             // ->whereNotNull('attestation_number')
             // Production mensuelle basée sur la date de début de contrat
             ->whereBetween('start_date', [$start, $end]);

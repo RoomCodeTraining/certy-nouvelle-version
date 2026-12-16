@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
-import { Link, router, usePage } from "@inertiajs/vue3";
+import { Deferred, Link, router, usePage } from "@inertiajs/vue3";
 import DashboardLayout from "@/Layouts/DashboardLayout.vue";
 import PageHeader from "@/Components/PageHeader.vue";
 import { route } from "@/route";
@@ -20,6 +20,7 @@ const props = defineProps({
     contract: Object,
     can_edit_attestation: { type: Boolean, default: false },
     has_attestation: { type: Boolean, default: false },
+    asaciDocuments: { type: Array, default: null },
 });
 
 const contractReference = computed(() => props.contract?.reference ?? "—");
@@ -47,6 +48,7 @@ const statusConfig = computed(() => {
         active: { label: "Actif", class: "bg-emerald-50 text-emerald-700" },
         cancelled: { label: "Annulé", class: "bg-red-50 text-red-700" },
         expired: { label: "Expiré", class: "bg-red-100 text-red-800" },
+        suspended: { label: "Suspendu", class: "bg-amber-50 text-amber-700" },
     };
     return {
         label: CONTRACT_STATUS_LABELS[s] ?? s,
@@ -218,16 +220,21 @@ const reductionProfPct = computed(() => {
     return 0;
 });
 
+/** Émis par la plateforme ASACI : le contrat ne change que par avenant. */
+const isAsaci = computed(() => !!props.contract?.asaci_id);
 const canEdit = computed(() => props.contract?.status === "draft");
-const canCancel = computed(() =>
-    ["draft", "validated", "active"].includes(props.contract?.status),
-);
-const canRenew = computed(
-    () => !canEdit.value && props.contract?.status !== "cancelled",
+const canCancel = computed(
+    () =>
+        !isAsaci.value &&
+        ["draft", "validated", "active"].includes(props.contract?.status),
 );
 const canEndorse = computed(
-    () => !canEdit.value && props.contract?.status !== "cancelled",
+    () =>
+        !canEdit.value &&
+        props.contract?.status !== "cancelled" &&
+        !contractIsEndorsement(props.contract),
 );
+const canRenew = canEndorse;
 
 const showPostValidateRecap = computed(() =>
     ["validated", "active"].includes(props.contract?.status),
@@ -252,11 +259,17 @@ const hasSecondAttestation = computed(
     () => !!(secondAttestationNumber.value || secondAttestationLink.value),
 );
 
-/** Libellés types d'avenant (alignés sur Create.vue). */
+/** Libellés des types d'avenant. */
 const ENDORSEMENT_TYPE_LABELS = {
     registration_change: "Changement d'immatriculation",
     vehicle_info_update: "Mise à jour infos véhicule",
     client_info_update: "Mise à jour infos client",
+    insured_change: "Changement d'assuré",
+    suspension: "Suspension",
+    reinstatement: "Remise en vigueur",
+    extension: "Prorogation",
+    termination: "Résiliation",
+    cancellation_request: "Demande d'annulation",
     other: "Autre",
 };
 
@@ -310,6 +323,7 @@ const isRoot = computed(() => page.props.auth?.user?.is_root === true);
 
 const canEditReductions = computed(
     () =>
+        !isAsaci.value &&
         isRoot.value &&
         ["validated", "active"].includes(props.contract?.status),
 );
@@ -831,9 +845,57 @@ function markAttestationIssued(contract) {
                 </p>
             </section>
 
+            <!-- Contrat émis par la plateforme ASACI : ses documents -->
+            <section
+                v-if="isAsaci"
+                class="rounded-2xl border border-slate-200 bg-white p-6"
+            >
+                <h2 class="text-sm font-semibold text-slate-800 mb-3">
+                    Documents
+                </h2>
+                <Deferred data="asaciDocuments">
+                    <template #fallback>
+                        <p class="text-sm text-slate-500" role="status">
+                            Chargement…
+                        </p>
+                    </template>
+                    <p
+                        v-if="asaciDocuments === null"
+                        class="text-sm text-red-600"
+                    >
+                        Plateforme ASACI indisponible. Rechargez la page dans
+                        quelques instants.
+                    </p>
+                    <p
+                        v-else-if="!asaciDocuments.length"
+                        class="text-sm text-slate-500"
+                    >
+                        Aucun document disponible pour l'instant.
+                    </p>
+                    <div v-else class="flex flex-wrap gap-2">
+                        <a
+                            v-for="item in asaciDocuments"
+                            :key="item.id"
+                            :href="
+                                route(
+                                    'contracts.asaci-document',
+                                    contract.id,
+                                    item.id,
+                                )
+                            "
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="inline-flex items-center px-4 py-2 rounded-lg border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors"
+                        >
+                            {{ item.name }}
+                        </a>
+                    </div>
+                </Deferred>
+            </section>
+
             <!-- Récap après validation ; pour contrat actif : édition d'attestation si pas encore faite -->
             <section
-                v-if="showPostValidateRecap"
+                v-if="showPostValidateRecap && !isAsaci"
                 class="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-6"
             >
                 <h2 class="text-sm font-semibold text-emerald-900 mb-3">
@@ -1000,13 +1062,6 @@ function markAttestationIssued(contract) {
                             >
                                 Valider
                             </button>
-                            <Link
-                                v-if="canRenew"
-                                :href="route('contracts.renew', contract.id)"
-                                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 text-sm font-medium hover:bg-violet-100 transition-colors"
-                            >
-                                Renouveler
-                            </Link>
                         </div>
                         <div class="p-6">
                             <dl
@@ -1722,6 +1777,24 @@ function markAttestationIssued(contract) {
                                 </div>
                             </div>
                         </div>
+                    </section>
+                    <section
+                        v-else-if="contract.total_amount > 0"
+                        class="rounded-2xl border border-slate-200 bg-white p-6 flex items-baseline justify-between gap-4"
+                    >
+                        <h2 class="text-sm font-semibold text-slate-800">
+                            Prime TTC
+                        </h2>
+                        <span
+                            class="text-lg font-semibold tabular-nums text-slate-900"
+                        >
+                            {{
+                                Number(contract.total_amount).toLocaleString(
+                                    "fr-FR",
+                                )
+                            }}
+                            FCFA
+                        </span>
                     </section>
                     <section
                         v-else

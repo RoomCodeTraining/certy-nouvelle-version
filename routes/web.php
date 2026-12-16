@@ -1,5 +1,10 @@
 <?php
 
+use App\Http\Controllers\Api\SearchController;
+use App\Http\Controllers\Api\StatisticsController;
+use App\Http\Controllers\Asaci\AsaciRequestController;
+use App\Http\Controllers\Asaci\EndorsementController;
+use App\Http\Controllers\Asaci\NewBusinessController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\BordereauController;
 use App\Http\Controllers\CertyIaController;
@@ -8,13 +13,9 @@ use App\Http\Controllers\ContractController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalController;
 use App\Http\Controllers\RedirectController;
-use App\Http\Controllers\Referential\VehicleBrandController;
-use App\Http\Controllers\Referential\VehicleModelController;
 use App\Http\Controllers\Reports\ProductionController;
+use App\Http\Controllers\Settings\AsaciConnectionController;
 use App\Http\Controllers\Settings\CertyIaSettingsController;
-use App\Http\Controllers\Settings\OptionalGuaranteeController;
-use App\Http\Controllers\Settings\OrganizationCompanyConfigController;
-use App\Http\Controllers\Settings\PricingGridController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\ReportSettingController;
 use App\Http\Controllers\VehicleController;
@@ -34,8 +35,8 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
     Route::get('/dashboard', [DashboardController::class, '__invoke'])->name('dashboard');
-    Route::get('/api/statistics', [\App\Http\Controllers\Api\StatisticsController::class, '__invoke'])->name('api.statistics');
-    Route::get('/api/search', [\App\Http\Controllers\Api\SearchController::class, '__invoke'])->name('api.search');
+    Route::get('/api/statistics', [StatisticsController::class, '__invoke'])->name('api.statistics');
+    Route::get('/api/search', [SearchController::class, '__invoke'])->name('api.search');
 
     // Certy IA — assistant (question/réponse sur clients, véhicules, contrats, bordereaux)
     Route::get('/certy-ia', [CertyIaController::class, 'index'])->name('certy-ia.index');
@@ -44,20 +45,12 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::middleware('root')->group(function () {
         Route::get('/settings/profile', [ProfileController::class, 'edit'])->name('settings.profile');
         Route::put('/settings/profile', [ProfileController::class, 'update']);
-        Route::get('/settings/config', [OrganizationCompanyConfigController::class, 'index'])->name('settings.config');
-        Route::post('/settings/config', [OrganizationCompanyConfigController::class, 'update'])->name('settings.config.update');
-        Route::delete('/settings/config/{config}', [OrganizationCompanyConfigController::class, 'destroy'])->name('settings.config.destroy');
+        Route::get('/settings/asaci', [AsaciConnectionController::class, 'edit'])->name('settings.asaci.edit');
+        Route::put('/settings/asaci', [AsaciConnectionController::class, 'update'])->name('settings.asaci.update');
         Route::get('/settings/report-period', [ReportSettingController::class, 'edit'])->name('settings.report-period.edit');
         Route::put('/settings/report-period', [ReportSettingController::class, 'update'])->name('settings.report-period.update');
         Route::get('/settings/certy-ia', [CertyIaSettingsController::class, 'edit'])->name('settings.certy-ia.edit');
         Route::put('/settings/certy-ia', [CertyIaSettingsController::class, 'update'])->name('settings.certy-ia.update');
-        Route::get('/settings/guarantees', [OptionalGuaranteeController::class, 'index'])->name('settings.guarantees.index');
-        Route::put('/settings/guarantees/{guarantee}', [OptionalGuaranteeController::class, 'update'])->name('settings.guarantees.update');
-    });
-
-    Route::middleware('can.manage.pricing_grids')->group(function () {
-        Route::get('/settings/pricing-grids', [PricingGridController::class, 'index'])->name('settings.pricing-grids.index');
-        Route::patch('/api/pricing-grids/update', [PricingGridController::class, 'update'])->name('api.pricing-grids.update');
     });
 
     // CRUD Clients
@@ -68,22 +61,37 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::get('/vehicles/create', [VehicleController::class, 'create'])->name('vehicles.create');
     Route::get('/clients/{client}/vehicles/create', [RedirectController::class, 'vehiclesCreateForClient'])->name('vehicles.create.for_client');
     Route::post('/vehicles', [VehicleController::class, 'store'])->name('vehicles.store');
-    Route::post('/vehicles/quick-store', [VehicleController::class, 'quickStore'])->name('vehicles.quick-store');
     Route::get('/vehicles/{vehicle}', [VehicleController::class, 'show'])->name('vehicles.show');
     Route::get('/vehicles/{vehicle}/edit', [VehicleController::class, 'edit'])->name('vehicles.edit');
     Route::put('/vehicles/{vehicle}', [VehicleController::class, 'update'])->name('vehicles.update');
     Route::delete('/vehicles/{vehicle}', [VehicleController::class, 'destroy'])->name('vehicles.destroy');
 
-    // CRUD Contrats
+    // Nouvelle affaire et avenants : prime, paiement et émission par la plateforme ASACI
+    Route::get('/contracts/create', [NewBusinessController::class, 'create'])->name('contracts.create');
+    Route::post('/contracts', [NewBusinessController::class, 'store'])->name('contracts.store');
+    Route::post('/contracts/create/vehicle/find', [NewBusinessController::class, 'findVehicle'])->name('contracts.vehicle.find');
+    Route::post('/contracts/create/vehicle/scan', [NewBusinessController::class, 'scanVehicle'])->name('contracts.vehicle.scan');
+    Route::post('/contracts/create/vehicle', [NewBusinessController::class, 'createVehicle'])->name('contracts.vehicle.create');
+    Route::get('/contracts/endorse', [EndorsementController::class, 'select'])->name('contracts.endorse.select');
+    Route::get('/contracts/{contract}/endorse', [EndorsementController::class, 'create'])->name('contracts.endorse');
+    Route::post('/contracts/{contract}/endorse', [EndorsementController::class, 'store'])->name('contracts.endorse.store');
+    Route::post('/contracts/{contract}/attach', [EndorsementController::class, 'attach'])->name('contracts.attach');
+    Route::get('/contracts/{contract}/asaci-document', [ContractController::class, 'asaciDocument'])->name('contracts.asaci-document');
+    Route::get('/asaci-requests', [AsaciRequestController::class, 'index'])->name('asaci-requests.index');
+    Route::get('/asaci-requests/{asaciRequest}', [AsaciRequestController::class, 'show'])->name('asaci-requests.show');
+    Route::post('/asaci-requests/{asaciRequest}/quote', [AsaciRequestController::class, 'quote'])->name('asaci-requests.quote');
+    Route::put('/asaci-requests/{asaciRequest}/cover', [AsaciRequestController::class, 'cover'])->name('asaci-requests.cover');
+    Route::post('/asaci-requests/{asaciRequest}/accept', [AsaciRequestController::class, 'accept'])->name('asaci-requests.accept');
+    Route::post('/asaci-requests/{asaciRequest}/check', [AsaciRequestController::class, 'check'])->name('asaci-requests.check');
+    Route::post('/asaci-requests/{asaciRequest}/cancel-payment', [AsaciRequestController::class, 'cancelPayment'])->name('asaci-requests.cancel-payment');
+    Route::post('/asaci-requests/{asaciRequest}/abandon', [AsaciRequestController::class, 'abandon'])->name('asaci-requests.abandon');
+
+    // Contrats
     Route::get('/contracts', [ContractController::class, 'index'])->name('contracts.index');
     Route::get('/contracts/export', [ContractController::class, 'export'])->name('contracts.export');
-    Route::get('/contracts/create', [ContractController::class, 'create'])->name('contracts.create');
-    Route::post('/contracts/preview', [ContractController::class, 'preview'])->name('contracts.preview');
-    Route::post('/contracts', [ContractController::class, 'store'])->name('contracts.store');
     Route::get('/contracts/{contract}', [ContractController::class, 'show'])->name('contracts.show');
     Route::get('/contracts/{contract}/pdf', [ContractController::class, 'pdf'])->name('contracts.pdf');
     Route::get('/contracts/{contract}/renew', [ContractController::class, 'renew'])->name('contracts.renew');
-    Route::get('/contracts/{contract}/endorse', [ContractController::class, 'endorse'])->name('contracts.endorse');
     Route::get('/contracts/{contract}/edit', [ContractController::class, 'edit'])->name('contracts.edit');
     Route::put('/contracts/{contract}', [ContractController::class, 'update'])->name('contracts.update');
     Route::put('/contracts/{contract}/reductions', [ContractController::class, 'updateReductions'])->name('contracts.update-reductions');
@@ -107,21 +115,6 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
         Route::get('/reports/production', [ProductionController::class, 'index'])->name('reports.production.index');
         Route::get('/reports/production/export', [ProductionController::class, 'export'])->name('reports.production.export');
     });
-
-    // Référentiel : Marques et Modèles véhicules
-    Route::get('/referential/brands', [VehicleBrandController::class, 'index'])->name('referential.brands.index');
-    Route::get('/referential/brands/create', [VehicleBrandController::class, 'create'])->name('referential.brands.create');
-    Route::post('/referential/brands', [VehicleBrandController::class, 'store'])->name('referential.brands.store');
-    Route::get('/referential/brands/{brand}/edit', [VehicleBrandController::class, 'edit'])->name('referential.brands.edit');
-    Route::put('/referential/brands/{brand}', [VehicleBrandController::class, 'update'])->name('referential.brands.update');
-    Route::delete('/referential/brands/{brand}', [VehicleBrandController::class, 'destroy'])->name('referential.brands.destroy');
-
-    Route::get('/referential/models', [VehicleModelController::class, 'index'])->name('referential.models.index');
-    Route::get('/referential/models/create', [VehicleModelController::class, 'create'])->name('referential.models.create');
-    Route::post('/referential/models', [VehicleModelController::class, 'store'])->name('referential.models.store');
-    Route::get('/referential/models/{vehicle_model}/edit', [VehicleModelController::class, 'edit'])->name('referential.models.edit');
-    Route::put('/referential/models/{vehicle_model}', [VehicleModelController::class, 'update'])->name('referential.models.update');
-    Route::delete('/referential/models/{vehicle_model}', [VehicleModelController::class, 'destroy'])->name('referential.models.destroy');
 
     // Digital (service externe ASACI)
     Route::get('/digital/attestations', [DigitalController::class, 'attestations'])->name('digital.attestations');

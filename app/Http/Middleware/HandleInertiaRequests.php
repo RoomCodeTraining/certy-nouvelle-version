@@ -46,7 +46,6 @@ class HandleInertiaRequests extends Middleware
             'app' => [
                 'name' => config('app.name', 'Certy'),
                 'logo' => config('app.logo') ? asset(config('app.logo')) : null,
-                'optional_guarantees_enabled' => (bool) config('app.optional_guarantees_enabled', true),
             ],
             'flash' => [
                 'error' => $this->formatFlashError($request->session()->get('error')),
@@ -64,7 +63,6 @@ class HandleInertiaRequests extends Middleware
                         'email' => $user->email,
                         'is_root' => $user->isRoot(),
                         'can_manage_utilisateurs' => $user->isRoot() || $user->isOfficeAdmin(),
-                        'can_manage_pricing_grids' => $user->isRoot() || $user->isOfficeAdmin(),
                         'onboarding_completed' => $user->hasCompletedOnboarding(),
                         'current_organization' => $user->currentOrganization()?->only(['id', 'name', 'slug']),
                     ];

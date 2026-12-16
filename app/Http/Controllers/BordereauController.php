@@ -259,6 +259,7 @@ class BordereauController extends Controller
                         'active' => 'Actif',
                         'cancelled' => 'Annulé',
                         'expired' => 'Expiré',
+                        'suspended' => 'Suspendu',
                         default => $c->status ?? '—',
                     },
                     'paid' => $bordereau->status === Bordereau::STATUS_PAID ? 'Oui' : 'Non',

@@ -25,12 +25,12 @@ class StatisticsController extends Controller
 
         // Revenus totaux = somme des primes TTC de tous les contrats validés
         $revenusTotaux = (int) Contract::accessibleBy($user)
-            ->where('status', Contract::STATUS_VALIDATED)
+            ->whereIn('status', Contract::PRODUCTION_STATUSES)
             ->sum('total_amount');
 
         // Total des contrats = uniquement contrats validés
         $totalContrats = (int) Contract::accessibleBy($user)
-            ->where('status', Contract::STATUS_VALIDATED)
+            ->whereIn('status', Contract::PRODUCTION_STATUSES)
             ->count();
         $clients = (int) Client::accessibleBy($user)->count();
         $vehicules = (int) Vehicle::accessibleBy($user)->count();
@@ -64,7 +64,7 @@ class StatisticsController extends Controller
             $clientsData[] = ($clientsByMonth->get($mois) ?? collect())->count();
             // Revenus mensuels = somme des primes TTC des contrats validés du mois
             $revenusData[] = (int) $contratsInMonth
-                ->where('status', Contract::STATUS_VALIDATED)
+                ->whereIn('status', Contract::PRODUCTION_STATUSES)
                 ->sum('total_amount');
         }
 

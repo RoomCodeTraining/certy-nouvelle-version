@@ -84,9 +84,6 @@ onMounted(() => {
     } else if (isRoot.value) {
         digitalOpen.value = true;
     }
-    if (referentialItems.some((item) => page.url.startsWith(item.href))) {
-        referentialOpen.value = true;
-    }
     if (isProductionMenuActive()) {
         productionOpen.value = true;
     }
@@ -108,9 +105,6 @@ const isRoot = computed(() => !!auth?.user?.is_root);
 const canManageUtilisateurs = computed(
     () => !!auth?.user?.can_manage_utilisateurs,
 );
-const canManagePricingGrids = computed(
-    () => !!auth?.user?.can_manage_pricing_grids,
-);
 
 const certyIa = computed(() => page.props.certy_ia ?? null);
 
@@ -125,11 +119,6 @@ const navItems = computed(() => {
             {
                 href: "/bordereaux",
                 label: "Bordereaux",
-                icon: "documentText",
-            },
-            {
-                href: "/settings/guarantees",
-                label: "Garanties",
                 icon: "documentText",
             },
         );
@@ -180,29 +169,16 @@ const digitalItems = computed(() => {
     return items;
 });
 
-const referentialOpen = ref(false);
-const referentialItems = [
-    { href: "/referential/brands", label: "Marques", icon: "menuAlt" },
-    { href: "/referential/models", label: "Modèles", icon: "menuAlt" },
-];
-
 const settingsItems = computed(() => {
     const items = [
         { href: "/settings/profile", label: "Profil", icon: "user" },
-        { href: "/settings/config", label: "Config courtier", icon: "cog" },
+        { href: "/settings/asaci", label: "Connexion ASACI", icon: "external" },
     ];
     if (isRoot.value) {
         items.push({
             href: "/settings/report-period",
             label: "Export production",
             icon: "documentText",
-        });
-    }
-    if (canManagePricingGrids.value) {
-        items.push({
-            href: "/settings/pricing-grids",
-            label: "Grille tarifaire",
-            icon: "table",
         });
     }
     if (certyIa.value?.enabled && isRoot.value) {
@@ -216,6 +192,11 @@ const settingsItems = computed(() => {
 });
 
 const productionItems = computed(() => [
+    {
+        href: "/asaci-requests",
+        label: "En cours",
+        icon: "chart",
+    },
     {
         href: "/contracts",
         label: "Tous les contrats",
@@ -240,10 +221,15 @@ const productionItems = computed(() => [
 
 function isProductionMenuActive() {
     const path = page.url.split("?")[0];
-    return path === "/contracts" || path.startsWith("/contracts/");
+    return ["/contracts", "/asaci-requests"].some(
+        (base) => path === base || path.startsWith(`${base}/`),
+    );
 }
 
 function isProductionSubItemActive(item) {
+    if (item.href === "/asaci-requests") {
+        return page.url.startsWith(item.href);
+    }
     if (item.href === "/contracts") {
         const path = page.url.split("?")[0];
         if (path !== "/contracts") {
@@ -274,8 +260,6 @@ function isProductionSubItemActive(item) {
 
 const isDigitalActive = () =>
     digitalItems.value.some((item) => page.url.startsWith(item.href));
-const isReferentialActive = () =>
-    referentialItems.some((item) => page.url.startsWith(item.href));
 const isSettingsActive = () =>
     settingsItems.value.some((item) => page.url.startsWith(item.href));
 
@@ -608,93 +592,6 @@ const iconPaths = {
                                         />
                                     </svg>
                                     {{ d.label }}
-                                </Link>
-                            </div>
-                        </Transition>
-                    </div>
-                    <!-- Référentiel (Marques & Modèles) -->
-                    <div class="pt-1">
-                        <button
-                            type="button"
-                            class="flex items-center gap-2.5 px-3 py-2.5 text-sm w-full text-left rounded-lg transition-colors"
-                            :class="
-                                referentialOpen || isReferentialActive()
-                                    ? 'text-slate-900 bg-slate-100 font-medium'
-                                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                            "
-                            @click="referentialOpen = !referentialOpen"
-                        >
-                            <svg
-                                class="w-4 h-4 shrink-0 opacity-70"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    :d="iconPaths.menuAlt"
-                                />
-                            </svg>
-                            Référentiel
-                            <svg
-                                class="w-4 h-4 ml-auto shrink-0 transition-transform"
-                                :class="referentialOpen ? 'rotate-90' : ''"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    :d="iconPaths.chevronRight"
-                                />
-                            </svg>
-                        </button>
-                        <Transition
-                            enter-active-class="transition ease-out duration-100"
-                            enter-from-class="opacity-0 -translate-y-1"
-                            enter-to-class="opacity-100 translate-y-0"
-                            leave-active-class="transition ease-in duration-75"
-                            leave-from-class="opacity-100 translate-y-0"
-                            leave-to-class="opacity-0 -translate-y-1"
-                        >
-                            <div
-                                v-show="
-                                    referentialOpen || isReferentialActive()
-                                "
-                                class="pl-6 pr-2 pb-1 space-y-0.5"
-                            >
-                                <Link
-                                    v-for="r in referentialItems"
-                                    :key="r.href"
-                                    :href="r.href"
-                                    class="flex items-center gap-2 px-3 py-2 text-sm rounded-lg transition-colors"
-                                    :class="
-                                        page.url.startsWith(r.href)
-                                            ? 'text-brand-primary bg-brand-primary/10 font-medium'
-                                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                                    "
-                                >
-                                    <svg
-                                        class="w-4 h-4 shrink-0 opacity-70"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        viewBox="0 0 24 24"
-                                    >
-                                        <path
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                            stroke-width="2"
-                                            :d="
-                                                iconPaths[r.icon] ||
-                                                iconPaths.menuAlt
-                                            "
-                                        />
-                                    </svg>
-                                    {{ r.label }}
                                 </Link>
                             </div>
                         </Transition>
@@ -1257,43 +1154,6 @@ const iconPaths = {
                                         />
                                     </svg>
                                     {{ d.label }}
-                                </Link>
-                            </div>
-                            <div class="pt-2 space-y-0.5">
-                                <p
-                                    class="px-3 py-1.5 text-xs font-medium text-slate-400 uppercase tracking-wider"
-                                >
-                                    Référentiel
-                                </p>
-                                <Link
-                                    v-for="r in referentialItems"
-                                    :key="r.href"
-                                    :href="r.href"
-                                    class="flex items-center gap-2 px-3 py-2 text-sm rounded-lg"
-                                    :class="
-                                        page.url.startsWith(r.href)
-                                            ? 'text-brand-primary bg-brand-primary/10'
-                                            : 'text-slate-600 hover:bg-slate-100'
-                                    "
-                                    @click="mobileMenuOpen = false"
-                                >
-                                    <svg
-                                        class="w-4 h-4 shrink-0"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        viewBox="0 0 24 24"
-                                    >
-                                        <path
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                            stroke-width="2"
-                                            :d="
-                                                iconPaths[r.icon] ||
-                                                iconPaths.menuAlt
-                                            "
-                                        />
-                                    </svg>
-                                    {{ r.label }}
                                 </Link>
                             </div>
                             <div v-if="isRoot" class="pt-2 space-y-0.5">

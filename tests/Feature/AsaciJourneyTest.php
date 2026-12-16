@@ -1,0 +1,427 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AsaciConnection;
+use App\Models\AsaciRequest;
+use App\Models\Client;
+use App\Models\Company;
+use App\Models\Contract;
+use App\Models\Organization;
+use App\Models\User;
+use App\Models\Vehicle;
+use App\Models\VehicleBrand;
+use App\Models\VehicleModel;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia;
+use Tests\TestCase;
+
+/**
+ * Nouvelle affaire et avenants de bout en bout, la plateforme ASACI étant simulée au niveau HTTP.
+ */
+class AsaciJourneyTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const PLATFORM = 'https://asaci.test';
+
+    private User $user;
+
+    private Organization $organization;
+
+    private Company $company;
+
+    /** @var array<string, mixed> réponses de la plateforme, modifiables par chaque test */
+    private array $platform;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->withoutVite();
+        $this->organization = Organization::create(['name' => 'Cabinet', 'slug' => 'cabinet']);
+        $this->user = User::factory()->create();
+        $this->user->organizations()->attach($this->organization->id, ['role' => 'admin']);
+        $this->company = Company::create(['name' => 'SIDAM', 'code' => 'ASACI_SIDAM', 'is_active' => true]);
+        (new AsaciConnection(['base_url' => self::PLATFORM, 'workspace' => 'ws', 'broker_code' => 'BRK', 'api_key' => 'key', 'api_secret' => 'secret']))->save();
+
+        $this->platform = [
+            'category' => '01',
+            'paid' => false,
+            'payments' => [],
+            'contract' => ['status' => 'DRAFT', 'proposal' => true, 'proposalNumber' => 'PR-1', 'effectiveDate' => today()->toDateString(), 'expiryDate' => today()->addYear()->subDay()->toDateString()],
+            'breakdown' => $this->breakdown(69000),
+            'endorsements' => [],
+            'endorsement' => ['id' => 'END-1', 'reference' => 'AV-1', 'status' => 'QUOTE', 'premiumDelta' => 0],
+        ];
+        $this->fakePlatform();
+    }
+
+    public function test_new_business_goes_from_premium_to_issued_contract(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create')->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Contracts/Create')
+            ->where('platform.connected', true)
+            // La compagnie existante est reconnue, pas dupliquée.
+            ->where('platform.companies', [['id' => $this->company->id, 'name' => 'SIDAM']])
+            ->where('platform.durations.0.months', 12));
+        $this->assertSame(1, Company::count());
+        $this->assertSame('SIDAM', $this->company->fresh()->asaci_code);
+
+        $this->post('/contracts/create/vehicle/find', ['registration' => 'AB 123 CD 01', 'company_id' => $this->company->id])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('asaci_vehicle', fn (array $vehicle): bool => $vehicle['asaci_id'] === 'VEH-1' && $vehicle['category_code'] === '01');
+
+        $this->post('/contracts', $this->newBusiness())->assertSessionHasNoErrors();
+        $request = AsaciRequest::sole();
+        $this->assertSame(AsaciRequest::STATUS_QUOTED, $request->status);
+        $this->assertSame(69000, $request->amount);
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'POST' && str_ends_with($http->url(), '/provider/contracts')
+            && $http['effectiveDate'] === today()->addDays(3)->toDateString().' 00:00:00'
+            && $http['durationCode'] === '12_MOIS'
+            && $http->hasHeader('X-Company-Code', 'SIDAM')
+            && $http->hasHeader('X-Signature'));
+
+        $this->put("/asaci-requests/{$request->id}/cover", ['formula' => 'TIERS_COMPLET', 'damage' => ['DMG_GLASS'], 'ipt' => 'IPT_1', 'discount_rate' => 5])->assertSessionHasNoErrors();
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'PUT' && str_ends_with($http->url(), '/cover')
+            && $http['formulaCode'] === 'TIERS_COMPLET' && $http['damageGuarantees'] === ['DMG_GLASS'] && $http['withDamageGuarantee'] === true && $http['iptGuarantees'] === ['IPT_1']);
+        Http::assertSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/commercial-discount-rate') && $http['commercialDiscountRate'] === 5);
+        $this->assertSame('Tiers complet', $request->fresh()->quotation['formula_label']);
+
+        $this->post("/asaci-requests/{$request->id}/accept")->assertSessionHasNoErrors();
+        $this->assertSame('https://pay.test/1', $request->fresh()->asaci['payment']['link']);
+        $this->assertSame(AsaciRequest::STATUS_PAYMENT, $request->fresh()->status);
+
+        $this->post("/asaci-requests/{$request->id}/check")->assertSessionHas('success', 'Paiement pas encore reçu.');
+        $this->assertSame(0, Contract::count());
+
+        $this->platform['paid'] = true;
+        $this->platform['contract'] = [...$this->platform['contract'], 'status' => 'ACTIVE', 'proposal' => false, 'policyNumber' => 'POL-1'];
+        $this->artisan('asaci:check-requests')->assertSuccessful();
+
+        $contract = Contract::sole();
+        $this->assertSame($contract->id, $request->fresh()->contract_id);
+        $this->assertSame(['POL-1', Contract::STATUS_ACTIVE, Contract::TYPE_VP, 69000, 45000, 5000, 2500, 'ATT-1'], [
+            $contract->policy_number, $contract->status, $contract->contract_type, $contract->total_amount, $contract->rc_amount,
+            $contract->optional_guarantees_amount, $contract->agency_accessory, $contract->attestation_number,
+        ]);
+        $this->assertSame($this->user->id, $contract->created_by_id);
+        $this->assertSame('Toyota', $contract->vehicle->brand->name);
+
+        // La prime vient de la plateforme : elle n'est jamais recalculée par les grilles.
+        $contract->computeAndFillStoredAmounts();
+        $this->assertSame(69000, $contract->fresh()->total_amount);
+
+        $this->get("/contracts/{$contract->id}")->assertOk();
+        $this->get("/contracts/{$contract->id}/asaci-document")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get('/contracts')->assertOk();
+        $this->get('/api/statistics')->assertJson(['contrats_actifs' => 1, 'revenus_totaux' => 69000]);
+    }
+
+    public function test_company_vehicle_moves_to_category_12_before_the_proposal(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness(['insured' => ['type' => 'TAPM', 'last_name' => 'TRANS SARL', 'phone' => '0700000000']]))->assertSessionHasNoErrors();
+
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'PUT' && str_contains($http->url(), '/vehicles/VEH-1') && $http['vehicleCategoryId'] === 'CAT-12');
+        $this->assertSame('12', AsaciRequest::sole()->details['vehicle']['category_code']);
+        Http::assertSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/subscribers') && $http['personType'] === 'MORALE' && $http['companyName'] === 'TRANS SARL');
+    }
+
+    public function test_refused_premium_stays_correctable_and_is_not_duplicated(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->platform['refuse_proposal'] = 'Véhicule déjà assuré';
+        $this->post('/contracts', $this->newBusiness());
+        $request = AsaciRequest::sole();
+        $this->assertSame(AsaciRequest::STATUS_DRAFT, $request->status);
+        $this->assertSame('Plateforme ASACI : Véhicule déjà assuré', $request->error);
+        $this->get("/asaci-requests/{$request->id}")->assertOk();
+        $this->get("/contracts/create?request={$request->id}")->assertInertia(fn (AssertableInertia $page) => $page->where('initial.draft.insured.last_name', 'KOUASSI'));
+
+        unset($this->platform['refuse_proposal']);
+        $this->post("/asaci-requests/{$request->id}/quote");
+        $this->assertSame(AsaciRequest::STATUS_QUOTED, $request->fresh()->status);
+        Http::assertSentCount(collect(Http::recorded())->count());
+        $this->assertCount(1, Http::recorded(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/subscribers')));
+    }
+
+    public function test_past_effective_date_and_missing_vehicle_are_refused(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', [...$this->newBusiness(), 'effective_date' => today()->subDay()->toDateString(), 'vehicle' => null])
+            ->assertSessionHasErrors(['effective_date', 'vehicle.asaci_id']);
+        $this->assertSame(0, AsaciRequest::count());
+        $this->assertSame(0, Client::count());
+    }
+
+    public function test_registration_change_updates_the_contract_after_payment(): void
+    {
+        Storage::fake('local');
+        $contract = $this->issuedContract();
+        $this->platform['endorsement']['premiumDelta'] = 5000;
+
+        $this->actingAs($this->user)->get("/contracts/{$contract->id}/endorse")->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Contracts/Endorse')
+            ->where('contract.state', 'actif')
+            ->where('types', fn ($types): bool => collect($types)->pluck('value')->contains('registration_change') && ! collect($types)->pluck('value')->contains('reinstatement')));
+
+        $this->post("/contracts/{$contract->id}/endorse", [
+            'type' => 'registration_change', 'new_registration' => 'zz 999 yy 01', 'effective_date' => today()->toDateString(),
+            'reason' => 'Changement de série', 'card' => UploadedFile::fake()->image('carte.jpg'),
+        ])->assertSessionHasNoErrors();
+        $request = AsaciRequest::sole();
+        $this->assertSame([AsaciRequest::STATUS_QUOTED, 5000], [$request->status, $request->amount]);
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'PATCH' && $http['newRegistrationNumber'] === 'ZZ999YY01' && $http['endorsementId'] === 'T-CHANGEMENT_IMMATRICULATION');
+
+        // Un second avenant est refusé tant que le premier n'est pas terminé.
+        $this->post("/contracts/{$contract->id}/endorse", ['type' => 'extension', 'duration_months' => 1])->assertSessionHasErrors('type');
+
+        $this->post("/asaci-requests/{$request->id}/accept");
+        $this->platform['paid'] = true;
+        $this->platform['endorsement']['status'] = 'ISSUED';
+        $this->post("/asaci-requests/{$request->id}/check")->assertSessionHas('success', 'Avenant émis.');
+
+        $this->assertSame('ZZ 999 YY 01', $contract->vehicle->fresh()->registration_number);
+        $child = Contract::where('parent_id', $contract->id)->sole();
+        $this->assertSame(['registration_change', 5000, Contract::STATUS_VALIDATED], [$child->endorsement_type, $child->total_amount, $child->status]);
+        $this->assertTrue(Contract::query()->forDealScope('endorsement')->whereKey($child->id)->exists());
+        $this->get("/contracts/{$child->id}")->assertOk();
+    }
+
+    public function test_suspension_applies_at_once_and_allows_only_a_return(): void
+    {
+        $contract = $this->issuedContract();
+        $this->platform['endorsement']['status'] = 'ISSUED';
+        $this->platform['after_endorsement'] = 'SUSPENDED';
+
+        $this->actingAs($this->user)->post("/contracts/{$contract->id}/endorse", ['type' => 'suspension', 'effective_date' => today()->toDateString(), 'reason' => 'Véhicule immobilisé'])->assertSessionHasNoErrors();
+
+        $this->assertSame(AsaciRequest::STATUS_ISSUED, AsaciRequest::sole()->status);
+        $this->assertSame(Contract::STATUS_SUSPENDED, $contract->fresh()->status);
+        $this->post("/contracts/{$contract->id}/endorse", ['type' => 'extension', 'duration_months' => 1])->assertSessionHasErrors('type');
+        $this->get("/contracts/{$contract->id}/endorse")->assertInertia(fn (AssertableInertia $page) => $page->where('types.0.value', 'reinstatement'));
+    }
+
+    public function test_renewal_opens_a_new_period_with_the_full_premium(): void
+    {
+        $contract = $this->issuedContract();
+        $start = $contract->end_date->copy()->addDay()->toDateString();
+        $this->actingAs($this->user)->get("/contracts/{$contract->id}/renew")->assertRedirect("/contracts/{$contract->id}/endorse?type=renewal");
+        $this->post("/contracts/{$contract->id}/endorse", ['type' => 'renewal', 'duration_months' => 12, 'effective_date' => today()->toDateString()])->assertSessionHasErrors('effective_date');
+
+        $this->platform['endorsement'] = [...$this->platform['endorsement'], 'premiumDelta' => 69000];
+        $this->post("/contracts/{$contract->id}/endorse", ['type' => 'renewal', 'duration_months' => 12, 'effective_date' => $start])->assertSessionHasNoErrors();
+        $request = AsaciRequest::sole();
+        $this->post("/asaci-requests/{$request->id}/accept");
+        $this->platform['paid'] = true;
+        $this->platform['endorsement']['status'] = 'ISSUED';
+        $this->platform['contract']['expiryDate'] = $contract->end_date->copy()->addYear()->toDateString();
+        $this->post("/asaci-requests/{$request->id}/check");
+
+        $child = Contract::where('parent_id', $contract->id)->sole();
+        $this->assertSame([$start, 45000, 69000, null], [$child->start_date->toDateString(), $child->rc_amount, $child->total_amount, $child->endorsement_type]);
+        $this->assertTrue(Contract::query()->forDealScope('renewal')->whereKey($child->id)->exists());
+        $this->assertTrue($contract->fresh()->end_date->equalTo($contract->end_date));
+    }
+
+    public function test_older_contract_is_attached_only_if_the_plate_matches(): void
+    {
+        $contract = $this->issuedContract(['asaci_id' => null, 'policy_number' => 'ANCIEN']);
+        $this->platform['contracts'] = [['id' => 'CTR-1', 'policyNumber' => 'POL-1', 'company' => ['companyCode' => 'SIDAM']]];
+        $this->actingAs($this->user)->post("/contracts/{$contract->id}/attach", ['policy_number' => 'POL-9'])->assertSessionHasErrors('policy_number');
+
+        $contract->vehicle->update(['registration_number' => 'AUTRE']);
+        $this->post("/contracts/{$contract->id}/attach", ['policy_number' => 'POL-1'])->assertSessionHasErrors('policy_number');
+
+        $contract->vehicle->update(['registration_number' => 'AB-123-CD-01']);
+        $this->post("/contracts/{$contract->id}/attach", ['policy_number' => 'pol-1'])->assertSessionHasNoErrors();
+        $this->assertSame(['CTR-1', 'POL-1'], [$contract->fresh()->asaci_id, $contract->fresh()->policy_number]);
+    }
+
+    public function test_paid_link_cannot_be_cancelled(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness());
+        $request = AsaciRequest::sole();
+        $this->post("/asaci-requests/{$request->id}/accept");
+        $this->platform['paid'] = true;
+        $this->post("/asaci-requests/{$request->id}/cancel-payment")->assertSessionHasErrors('action');
+        $this->assertSame(AsaciRequest::STATUS_PAYMENT, $request->fresh()->status);
+
+        $this->platform['paid'] = false;
+        $this->post("/asaci-requests/{$request->id}/cancel-payment")->assertSessionHasNoErrors();
+        $this->assertSame(AsaciRequest::STATUS_QUOTED, $request->fresh()->status);
+    }
+
+    public function test_requests_and_contracts_of_another_user_are_hidden(): void
+    {
+        $contract = $this->issuedContract();
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness());
+        $request = AsaciRequest::sole();
+
+        $other = User::factory()->create();
+        $other->organizations()->attach($this->organization->id, ['role' => 'member']);
+        $this->actingAs($other);
+        $this->get("/asaci-requests/{$request->id}")->assertForbidden();
+        $this->post("/asaci-requests/{$request->id}/accept")->assertForbidden();
+        $this->get("/contracts/{$contract->id}/endorse")->assertForbidden();
+        $this->get("/contracts/{$contract->id}/asaci-document")->assertForbidden();
+        $this->get('/asaci-requests')->assertInertia(fn (AssertableInertia $page) => $page->where('requests.data', []));
+    }
+
+    public function test_asaci_contract_changes_only_by_endorsement(): void
+    {
+        $contract = $this->issuedContract();
+        $this->actingAs($this->user)->post("/contracts/{$contract->id}/cancel")->assertSessionHas('error');
+        $this->get("/contracts/{$contract->id}/edit")->assertRedirect("/contracts/{$contract->id}");
+        $this->assertSame(Contract::STATUS_ACTIVE, $contract->fresh()->status);
+    }
+
+    public function test_connection_is_tested_before_being_saved_and_reserved_to_the_administrator(): void
+    {
+        $input = ['mode' => 'api_key', 'base_url' => self::PLATFORM, 'workspace' => 'ws2', 'broker_code' => 'BRK', 'api_key' => 'key2', 'api_secret' => ''];
+        $this->actingAs($this->user)->put('/settings/asaci', $input);
+        $this->assertSame(1, AsaciConnection::count());
+
+        $root = User::factory()->create();
+        $root->forceFill(['is_root' => true])->save();
+        $root->organizations()->attach($this->organization->id, ['role' => 'admin']);
+        $this->actingAs($root);
+        $this->platform['unauthorized'] = true;
+        $this->put('/settings/asaci', $input)->assertSessionHasErrors('connection');
+        $this->assertSame(1, AsaciConnection::count());
+
+        unset($this->platform['unauthorized']);
+        $this->put('/settings/asaci', $input)->assertSessionHasNoErrors();
+        $this->assertSame(['ws2', 'secret'], [AsaciConnection::current()->workspace, AsaciConnection::current()->api_secret]);
+        $this->get('/settings/asaci')->assertOk()->assertDontSee('secret"', false);
+    }
+
+    public function test_retired_screens_are_gone(): void
+    {
+        $this->actingAs($this->user);
+        foreach (['/settings/pricing-grids', '/settings/config', '/settings/guarantees', '/referential/brands', '/referential/models'] as $path) {
+            $this->get($path)->assertNotFound();
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function newBusiness(array $overrides = []): array
+    {
+        return [
+            'company_id' => $this->company->id,
+            'effective_date' => today()->addDays(3)->toDateString(),
+            'duration_months' => 12,
+            'insured' => ['type' => 'TAPP', 'last_name' => 'KOUASSI', 'first_name' => 'Jean', 'phone' => '07 00 00 00 00'],
+            'vehicle' => ['asaci_id' => 'VEH-1', 'registration' => 'AB123CD01', 'make' => 'Toyota', 'model' => 'Yaris', 'category_code' => '01'],
+            ...$overrides,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function issuedContract(array $overrides = []): Contract
+    {
+        $this->company->forceFill(['asaci_code' => 'SIDAM'])->save();
+        $this->platform['contract'] = [...$this->platform['contract'], 'status' => 'ACTIVE', 'proposal' => false, 'policyNumber' => 'POL-1'];
+        $client = Client::create(['organization_id' => $this->organization->id, 'owner_id' => $this->user->id, 'full_name' => 'KOUASSI Jean', 'type_assure' => 'TAPP', 'reference' => Client::generateUniqueReference()]);
+        $brand = VehicleBrand::create(['name' => 'Toyota', 'slug' => 'toyota']);
+        $model = VehicleModel::create(['vehicle_brand_id' => $brand->id, 'name' => 'Yaris', 'slug' => 'yaris']);
+        $vehicle = Vehicle::create(['client_id' => $client->id, 'vehicle_brand_id' => $brand->id, 'vehicle_model_id' => $model->id, 'registration_number' => 'AB 123 CD 01', 'reference' => Vehicle::generateUniqueReference()]);
+        $vehicle->forceFill(['asaci_id' => 'VEH-1'])->save();
+        $contract = new Contract;
+        $contract->forceFill([
+            'reference' => Contract::generateUniqueReference(), 'organization_id' => $this->organization->id, 'client_id' => $client->id, 'vehicle_id' => $vehicle->id,
+            'company_id' => $this->company->id, 'contract_type' => 'VP', 'status' => 'active', 'policy_number' => 'POL-1', 'asaci_id' => 'CTR-1',
+            'start_date' => today(), 'end_date' => today()->addYear()->subDay(), 'total_amount' => 69000, ...$overrides,
+        ])->save();
+
+        return $contract;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function breakdown(int $total): array
+    {
+        return ['total' => $total, 'totalBrokerAccessoryAmount' => 2500, 'feeBreakdownAfterReductions' => [
+            ['key' => 'RC', 'label' => 'RESPONSABILITE CIVILE', 'amount' => 45000], ['key' => 'BDG', 'label' => 'BRIS DE GLACES', 'amount' => 5000],
+            ['key' => 'PRIME_NETTE', 'amount' => 50000], ['key' => 'ACCESSOIRE', 'amount' => 5000], ['key' => 'TAXE', 'amount' => 9600],
+            ['key' => 'FGA', 'amount' => 900], ['key' => 'CEDEAO', 'amount' => 1000],
+        ]];
+    }
+
+    private function fakePlatform(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(function (HttpRequest $http) {
+            $path = str_replace([self::PLATFORM.'/api/v1', '/provider'], '', strtok($http->url(), '?'));
+            $method = $http->method();
+            $vehicle = fn (): array => [
+                'id' => 'VEH-1', 'registrationNumber' => 'AB123CD01', 'numberOfSeats' => 5, 'horsepower' => 7, 'firstRegistrationDate' => '2019-05-01',
+                'brand' => ['id' => 'B', 'brandLabel' => 'Toyota'], 'model' => ['id' => 'M', 'modelLabel' => 'Yaris'], 'energy' => ['id' => 'E', 'energyCode' => 'SEES', 'energyLabel' => 'Essence'],
+                'usage' => ['id' => 'U', 'usageCode' => 'UV01', 'usageLabel' => 'Promenade'], 'vehicleType' => ['id' => 'T', 'typeCode' => 'TV09'], 'vehicleGender' => ['id' => 'G', 'genderCode' => 'GV04'],
+                'vehicleCategory' => ['id' => 'CAT-'.$this->platform['category'], 'categoryCode' => $this->platform['category'], 'categoryLabel' => 'Tourisme'],
+            ];
+
+            if ($this->platform['unauthorized'] ?? false) {
+                return Http::response(['detail' => 'Clé inconnue'], 401);
+            }
+
+            if ($method === 'PUT' && $path === '/vehicles/VEH-1') {
+                $this->platform['category'] = str_replace('CAT-', '', $http['vehicleCategoryId']);
+            }
+
+            if ($method === 'POST' && str_ends_with($path, '/pay') || str_ends_with($path, '/payment/init')) {
+                $this->platform['payments'] = [['status' => 'PENDING', 'paymentLink' => 'https://pay.test/1', 'createdDate' => '2026-01-01']];
+            }
+
+            if ($method === 'PATCH' && $path === '/endorsements/CTR-1' && isset($this->platform['after_endorsement'])) {
+                $this->platform['contract']['status'] = $this->platform['after_endorsement'];
+            }
+
+            return match (true) {
+                str_starts_with($http->url(), 'https://files.test') => Http::response('%PDF-1.4', 200, ['Content-Type' => 'application/pdf']),
+                $path === '/lnk-broker-companies' => Http::response([['id' => 'LNK', 'brokerId' => 'BR', 'canCreateProposal' => true, 'maxReductionRate' => 10, 'company' => ['id' => 'CO', 'companyCode' => 'SIDAM', 'legalName' => 'SIDAM SA']]]),
+                $path === '/durations' => Http::response([['id' => 'D1', 'numberOfMonths' => 1], ['id' => 'D12', 'numberOfMonths' => 12]]),
+                $path === '/endorsement-types' => Http::response(collect(['CHANGEMENT_IMMATRICULATION', 'SUSPENSION', 'RENOUVELLEMENT', 'PROROGATION'])->map(fn (string $code): array => ['id' => "T-{$code}", 'endorsementCode' => $code])->all()),
+                str_starts_with($path, '/reasons/type/') => Http::response([['label' => 'Véhicule immobilisé']]),
+                $path === '/vehicles/combinations' => Http::response([
+                    ['usageCode' => 'UV01', 'typeCode' => 'TV09', 'genderCode' => 'GV04', 'categoryCode' => '01', 'personType' => 'PHYSIQUE'],
+                    ['usageCode' => 'UV01', 'typeCode' => 'TV09', 'genderCode' => 'GV04', 'categoryCode' => '12', 'personType' => 'MORALE'],
+                ]),
+                $path === '/vehicles/categories' => Http::response([['id' => 'CAT-01', 'categoryCode' => '01', 'categoryLabel' => 'Tourisme'], ['id' => 'CAT-12', 'categoryCode' => '12', 'categoryLabel' => 'Professionnel']]),
+                in_array($path, ['/vehicles/brands', '/vehicles/models', '/vehicles/energies', '/vehicles/usages', '/vehicles/types', '/vehicles/genders', '/vehicles/circulation-cities'], true) => Http::response([]),
+                str_starts_with($path, '/vehicles/') => Http::response($vehicle()),
+                $path === '/subscribers' => Http::response(['id' => 'SUB-1']),
+                $path === '/contracts/proposals' => Http::response([]),
+                $path === '/contracts/cover/catalog' => Http::response([
+                    'formulas' => [['code' => 'TIERS_COMPLET', 'label' => 'Tiers complet', 'applicableCategories' => '01,12'], ['code' => 'MOTO', 'applicableCategories' => '05']],
+                    'optionalGuarantees' => ['damage' => [['code' => 'DMG_GLASS', 'label' => 'Bris de glaces', 'applicableCategories' => '01,12']], 'ipt' => [['code' => 'IPT_1', 'label' => 'Option 1']]],
+                ]),
+                $path === '/contracts' && $method === 'POST' => isset($this->platform['refuse_proposal']) ? Http::response(['message' => $this->platform['refuse_proposal']], 422) : Http::response(['id' => 'CTR-1', 'proposalNumber' => 'PR-1']),
+                $path === '/contracts' => Http::response($this->platform['contracts'] ?? []),
+                $path === '/contracts/CTR-1' => Http::response(['contract' => ['id' => 'CTR-1', ...$this->platform['contract']], 'breakdown' => $this->platform['breakdown']]),
+                $path === '/contracts/CTR-1/covers' => Http::response([['vehicleId' => 'VEH-1', 'vehicle' => $vehicle(), 'cover' => ['contractVehicleId' => 'CV-1']]]),
+                str_ends_with($path, '/payments/status') => Http::response(['status' => $this->platform['paid']]),
+                str_ends_with($path, '/payments') => Http::response($this->platform['payments']),
+                $path === '/contracts/CTR-1/endorsements' => Http::response($this->platform['endorsements']),
+                $path === '/endorsements/CTR-1' => Http::response(['id' => 'END-1']),
+                $path === '/endorsements/END-1' => Http::response(['endorsement' => $this->platform['endorsement']]),
+                $path === '/attestations/contract/CTR-1' => Http::response([['id' => 'A1', 'attestationNumber' => 'ATT-1', 'documentUrl' => 'https://files.test/a1.pdf', 'issuedDate' => '2026-01-01']]),
+                str_ends_with($path, '/documents') => Http::response([]),
+                default => Http::response([]),
+            };
+        });
+    }
+}

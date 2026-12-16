@@ -1,0 +1,405 @@
+<?php
+
+namespace App\Services\Asaci;
+
+use App\Enums\EndorsementTypeEnum;
+use App\Models\AsaciRequest;
+use App\Models\Client;
+use App\Models\Contract;
+use App\Models\EnergySource;
+use App\Models\Vehicle;
+use App\Models\VehicleBrand;
+use App\Models\VehicleCategory;
+use App\Models\VehicleGender;
+use App\Models\VehicleModel;
+use App\Models\VehicleType;
+use App\Models\VehicleUsage;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Str;
+
+/**
+ * Contrats émis par la plateforme ASACI, repris dans l'application avec leur prime et leurs documents.
+ */
+class AsaciContracts
+{
+    /** État de la police ASACI → statut du contrat. */
+    private const STATUSES = [
+        'ACTIVE' => Contract::STATUS_ACTIVE,
+        'SUSPENDED' => Contract::STATUS_SUSPENDED,
+        'EXPIRED' => Contract::STATUS_EXPIRED,
+        'TERMINATED' => Contract::STATUS_CANCELLED,
+        'CANCELLED' => Contract::STATUS_CANCELLED,
+    ];
+
+    /** Catégorie ASACI → type de contrat ; les autres catégories gardent leur code (« CAT_04 »). */
+    private const CONTRACT_TYPES = [
+        '01' => Contract::TYPE_VP,
+        '12' => Contract::TYPE_VP,
+        '02' => Contract::TYPE_TPC,
+        '03' => Contract::TYPE_TPM,
+        '05' => Contract::TYPE_TWO_WHEELER,
+    ];
+
+    public function __construct(private AsaciClient $client, private AsaciCatalog $catalog) {}
+
+    /**
+     * Contrat de l'affaire nouvelle, s'il est émis (police attribuée) ; null sinon.
+     *
+     * @throws AsaciException
+     */
+    public function importNewBusiness(AsaciRequest $request): ?Contract
+    {
+        $asaciId = AsaciNewBusiness::contractId($request);
+        $client = $this->client->forCompany($request->company);
+        $detail = $client->contract($asaciId);
+        $data = (array) ($detail['contract'] ?? []);
+
+        if (! isset(self::STATUSES[$data['status'] ?? '']) || blank($data['policyNumber'] ?? null) || ($data['proposal'] ?? false)) {
+            return null;
+        }
+
+        $cover = $client->contractCovers($asaciId)[0] ?? [];
+        $asaciVehicle = filled($cover['vehicle']['id'] ?? null) ? $cover['vehicle'] : $client->vehicle((string) ($cover['vehicleId'] ?? $request->details['vehicle']['asaci_id']));
+        $category = (string) ($asaciVehicle['vehicleCategory']['categoryCode'] ?? $request->details['vehicle']['category_code'] ?? '');
+        $type = self::CONTRACT_TYPES[$category] ?? 'CAT_'.$category;
+        $quotation = filled($detail['breakdown'] ?? null) ? AsaciNewBusiness::quotation((array) $detail['breakdown'], '') : (array) $request->quotation;
+
+        $request->client->forceFill(['asaci_id' => $request->asaci['subscriber_id'] ?? null])->save();
+        $vehicle = $this->saveVehicle($request->client, $asaciVehicle, $type);
+
+        $contract = Contract::query()->where('asaci_id', $asaciId)->whereNull('asaci_endorsement_id')->first()
+            ?? new Contract(['reference' => Contract::generateUniqueReference()]);
+        $contract->forceFill([
+            'asaci_id' => $asaciId,
+            'policy_number' => (string) $data['policyNumber'],
+            'organization_id' => $request->organization_id,
+            'created_by_id' => $request->created_by_id,
+            'updated_by_id' => $request->created_by_id,
+            'client_id' => $request->client_id,
+            'vehicle_id' => $vehicle->id,
+            'company_id' => $request->company_id,
+            'parent_id' => $request->parent_contract_id,
+            'contract_type' => $type,
+            'status' => self::STATUSES[$data['status']],
+            'start_date' => substr((string) ($data['effectiveDate'] ?? $request->details['effective_date']), 0, 10),
+            'end_date' => substr((string) ($data['expiryDate'] ?? ''), 0, 10) ?: null,
+            'metadata' => array_filter([
+                'creation_mode' => $request->parent_contract_id ? 'renewal' : null,
+                'asaci_category' => $category ?: null,
+                'formula' => $request->quotation['formula_label'] ?? null,
+                'optional_guarantees' => self::otherGuarantees($quotation),
+            ]),
+            ...self::amounts($quotation),
+        ])->save();
+
+        $this->attachAttestation($client, $contract);
+
+        return $contract;
+    }
+
+    /**
+     * Avenant émis : la police d'origine est mise à jour et l'avenant devient un contrat enfant portant sa prime.
+     *
+     * @throws AsaciException
+     */
+    public function importEndorsement(AsaciRequest $request): Contract
+    {
+        $parent = $request->parentContract;
+        $type = $request->endorsement_type;
+        $endorsementId = AsaciEndorsements::endorsementId($request);
+        $client = $this->client->forCompany($request->company);
+        $detail = $client->contract((string) $parent->asaci_id);
+        $data = (array) ($detail['contract'] ?? []);
+        $details = $request->details;
+        $isRenewal = $type === EndorsementTypeEnum::Renewal;
+        $endDate = substr((string) ($data['expiryDate'] ?? ''), 0, 10) ?: $parent->end_date?->toDateString();
+        $clientId = $parent->client_id;
+
+        if ($type === EndorsementTypeEnum::RegistrationChange) {
+            $parent->vehicle->update(['registration_number' => $details['new_registration']]);
+        }
+
+        if ($type === EndorsementTypeEnum::InsuredChange) {
+            $clientId = $this->newInsured($request)->id;
+            $parent->vehicle->update(['client_id' => $clientId]);
+        }
+
+        // Le renouvellement ouvre une nouvelle période : celle du contrat d'origine ne change pas.
+        if (! $isRenewal) {
+            $parent->update([
+                'client_id' => $clientId,
+                'status' => self::STATUSES[$data['status'] ?? ''] ?? $parent->status,
+                'end_date' => $endDate,
+                'updated_by_id' => $request->created_by_id,
+            ]);
+        }
+
+        // La plateforme donne le détail de la prime de la police, pas celui de l'avenant.
+        $policyPremium = filled($detail['breakdown'] ?? null) ? AsaciNewBusiness::quotation((array) $detail['breakdown'], '') : null;
+        $quotation = $isRenewal && $policyPremium !== null && $policyPremium['total'] === (int) $request->amount
+            ? $policyPremium
+            : ['total' => (int) $request->amount];
+
+        $child = Contract::query()->where('asaci_endorsement_id', $endorsementId)->first()
+            ?? new Contract(['reference' => Contract::generateUniqueReference()]);
+        $child->forceFill([
+            ...$parent->only(['organization_id', 'vehicle_id', 'company_id', 'contract_type']),
+            'asaci_id' => $parent->asaci_id,
+            'asaci_endorsement_id' => $endorsementId,
+            'policy_number' => (string) ($data['policyNumber'] ?? $parent->policy_number),
+            'client_id' => $clientId,
+            'created_by_id' => $request->created_by_id,
+            'updated_by_id' => $request->created_by_id,
+            'parent_id' => $parent->id,
+            'endorsement_type' => $isRenewal ? null : $type->value,
+            'status' => $isRenewal ? Contract::STATUS_ACTIVE : Contract::STATUS_VALIDATED,
+            'start_date' => $details['effective_date'],
+            'end_date' => $endDate,
+            'metadata' => array_filter([
+                'creation_mode' => $isRenewal ? 'renewal' : 'endorsement',
+                'endorsement_type' => $isRenewal ? null : $type->value,
+                'asaci_reference' => $request->quotation['reference'] ?? null,
+                'reason' => $details['reason'] ?? null,
+                'refund' => ($request->quotation['refund'] ?? 0) ?: null,
+                'asaci_category' => $parent->metadata['asaci_category'] ?? null,
+                'optional_guarantees' => self::otherGuarantees($quotation),
+            ]),
+            ...self::amounts($quotation),
+        ])->save();
+
+        $this->attachAttestation($client, $child);
+
+        return $child;
+    }
+
+    /**
+     * Rattache un contrat de l'application à sa police ASACI, à condition qu'elle couvre le même véhicule.
+     *
+     * @throws AsaciException
+     */
+    public function attach(Contract $contract, string $policyNumber): void
+    {
+        $client = $this->client->forCompany(null);
+        $found = collect($client->contracts())->first(fn (array $item): bool => strcasecmp((string) ($item['policyNumber'] ?? ''), trim($policyNumber)) === 0);
+        $vehicle = $found === null ? null : collect($client->contractCovers((string) $found['id']))
+            ->map(fn (array $cover): array => filled($cover['vehicle']['id'] ?? null) ? $cover['vehicle'] : $client->vehicle((string) $cover['vehicleId']))
+            ->first(fn (array $vehicle): bool => AsaciVehicles::registrationKey($vehicle['registrationNumber'] ?? null) === AsaciVehicles::registrationKey($contract->vehicle->registration_number));
+
+        if ($vehicle === null) {
+            throw AsaciException::refused('Aucune police ASACI ne correspond à ce numéro et à l’immatriculation de ce contrat.');
+        }
+
+        $data = (array) ($client->contract((string) $found['id'])['contract'] ?? []);
+        $companyCode = $data['company']['companyCode'] ?? $found['company']['companyCode'] ?? null;
+        $contract->vehicle->forceFill(['asaci_id' => (string) $vehicle['id']])->save();
+        $contract->forceFill([
+            'asaci_id' => (string) $found['id'],
+            'policy_number' => (string) $found['policyNumber'],
+            'status' => self::STATUSES[$data['status'] ?? ''] ?? $contract->status,
+            ...(filled($companyCode) ? ['company_id' => $this->catalog->company((string) $companyCode)->id] : []),
+        ])->save();
+    }
+
+    /**
+     * Documents du contrat sur la plateforme, attestation comprise.
+     *
+     * @return list<array{id: string, name: string}>
+     *
+     * @throws AsaciException
+     */
+    public function documents(Contract $contract): array
+    {
+        return array_map(fn (array $document): array => ['id' => $document['id'], 'name' => $document['name']], $this->files($contract));
+    }
+
+    /**
+     * Télécharge un document ; sans identifiant, l'attestation. Les liens de la plateforme expirent : ils sont
+     * redemandés à chaque fois.
+     *
+     * @return array{name: string, response: Response}
+     *
+     * @throws AsaciException
+     */
+    public function download(Contract $contract, ?string $documentId = null): array
+    {
+        $file = collect($this->files($contract))->first(fn (array $file): bool => $documentId === null ? $file['attestation'] : $file['id'] === $documentId);
+
+        if ($file === null || blank($file['url'])) {
+            throw AsaciException::refused('Ce document n’est pas encore disponible sur la plateforme ASACI.');
+        }
+
+        return ['name' => $file['name'], 'response' => $this->client->download($file['url'])];
+    }
+
+    /**
+     * @return list<array{id: string, name: string, url: string, attestation: bool}>
+     *
+     * @throws AsaciException
+     */
+    private function files(Contract $contract): array
+    {
+        $client = $this->client->forCompany($contract->company);
+        $asaciId = (string) $contract->asaci_id;
+        $attestations = collect(self::listOrNone(fn (): array => $client->contractAttestations($asaciId)))
+            ->filter(fn (array $item): bool => filled($item['id'] ?? null) && filled($item['documentUrl'] ?? null) && ($item['status'] ?? null) !== 'CANCELLED')
+            ->sortByDesc(fn (array $item): string => (string) ($item['issuedDate'] ?? ''))
+            ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => trim('Attestation '.($item['attestationNumber'] ?? '')), 'url' => (string) $item['documentUrl'], 'attestation' => true]);
+        $files = $contract->asaci_endorsement_id
+            ? self::listOrNone(fn (): array => $client->endorsementDocuments((string) $contract->asaci_endorsement_id))
+            : self::listOrNone(fn (): array => $client->contractDocuments($asaciId));
+
+        return $attestations
+            ->concat(collect($files)
+                ->filter(fn (array $item): bool => filled($item['id'] ?? null) && filled($item['file'] ?? null))
+                ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => (string) ($item['name'] ?? basename((string) $item['id'])), 'url' => (string) $item['file'], 'attestation' => false]))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Un dossier pas encore créé (refus de la plateforme) signifie qu'aucun document n'est disponible.
+     *
+     * @param  callable(): list<array<string, mixed>>  $read
+     * @return list<array<string, mixed>>
+     *
+     * @throws AsaciException
+     */
+    private static function listOrNone(callable $read): array
+    {
+        try {
+            return $read();
+        } catch (AsaciException $exception) {
+            if ($exception->isRefusal() || $exception->response()?->status() === 404) {
+                return [];
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Numéro d'attestation et lien interne de téléchargement. L'émission n'est pas bloquée s'ils manquent.
+     */
+    private function attachAttestation(AsaciClient $client, Contract $contract): void
+    {
+        try {
+            $attestation = collect(self::listOrNone(fn (): array => $client->contractAttestations((string) $contract->asaci_id)))
+                ->filter(fn (array $item): bool => ($item['status'] ?? null) !== 'CANCELLED' && filled($item['attestationNumber'] ?? null))
+                ->sortByDesc(fn (array $item): string => (string) ($item['issuedDate'] ?? ''))
+                ->first();
+        } catch (AsaciException) {
+            return;
+        }
+
+        if ($attestation !== null) {
+            $contract->update([
+                'attestation_number' => (string) $attestation['attestationNumber'],
+                'attestation_link' => route('contracts.asaci-document', $contract),
+                'attestation_issued_at' => $attestation['issuedDate'] ?? now(),
+            ]);
+        }
+    }
+
+    /**
+     * Client au nom du nouvel assuré, retrouvé par son téléphone ou créé chez le même propriétaire.
+     */
+    private function newInsured(AsaciRequest $request): Client
+    {
+        $insured = $request->details['insured'];
+        $name = trim($insured['last_name'].' '.($insured['first_name'] ?? ''));
+
+        return Client::query()->firstOrCreate(
+            ['organization_id' => $request->organization_id, 'owner_id' => $request->client->owner_id, 'full_name' => $name, 'phone' => $insured['phone']],
+            ['reference' => Client::generateUniqueReference(), 'email' => $insured['email'] ?? null, 'type_assure' => $insured['type']],
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  véhicule de la plateforme
+     */
+    private function saveVehicle(Client $client, array $data, string $type): Vehicle
+    {
+        $fields = AsaciVehicles::fields($data, AsaciException::UNAVAILABLE);
+        $key = AsaciVehicles::registrationKey($fields['registration']);
+        $vehicle = $client->vehicles()->get()->first(fn (Vehicle $vehicle): bool => $vehicle->asaci_id === $fields['asaci_id'] || AsaciVehicles::registrationKey($vehicle->registration_number) === $key)
+            ?? new Vehicle(['client_id' => $client->id, 'reference' => Vehicle::generateUniqueReference()]);
+        $brand = VehicleBrand::query()->firstOrCreate(['name' => $fields['make']], ['slug' => Str::slug($fields['make'])]);
+        $model = VehicleModel::query()->firstOrCreate(['vehicle_brand_id' => $brand->id, 'name' => $fields['model']], ['slug' => Str::slug($fields['model'])]);
+
+        $vehicle->forceFill([
+            'asaci_id' => $fields['asaci_id'],
+            'registration_number' => $vehicle->registration_number ?: $fields['registration'],
+            'vehicle_brand_id' => $brand->id,
+            'vehicle_model_id' => $model->id,
+            'pricing_type' => $type,
+            ...array_filter([
+                'chassis_number' => $fields['chassis_number'],
+                'fiscal_power' => $fields['fiscal_power'],
+                'seat_count' => $data['numberOfSeats'] ?? null,
+                'payload_capacity' => $data['payloadTons'] ?? null,
+                'first_registration_date' => $fields['first_registration_date'],
+                'year_of_first_registration' => $fields['first_registration_date'] ? (int) substr($fields['first_registration_date'], 0, 4) : null,
+                'registration_card_number' => $data['numberOfCard'] ?? null,
+                'new_value' => $data['newValue'] ?? null,
+                'replacement_value' => $data['marketValue'] ?? null,
+                'energy_source_id' => self::reference(EnergySource::class, $data['energy']['energyCode'] ?? null, $fields['energy']),
+                'vehicle_usage_id' => self::reference(VehicleUsage::class, $data['usage']['usageCode'] ?? null, $fields['usage']),
+                'vehicle_type_id' => self::reference(VehicleType::class, $data['vehicleType']['typeCode'] ?? null, $data['vehicleType']['typeLabel'] ?? null),
+                'vehicle_gender_id' => self::reference(VehicleGender::class, $data['vehicleGender']['genderCode'] ?? null, $data['vehicleGender']['genderLabel'] ?? null),
+                'vehicle_category_id' => self::reference(VehicleCategory::class, $fields['category_code'], $fields['category_label']),
+            ], fn (mixed $value): bool => $value !== null),
+        ])->save();
+
+        return $vehicle;
+    }
+
+    /**
+     * @param  class-string<Model>  $model
+     */
+    private static function reference(string $model, ?string $code, ?string $name): ?int
+    {
+        return $code === null && $name === null ? null : $model::query()
+            ->when($code, fn ($query) => $query->orWhere('code', $code))
+            ->when($name, fn ($query) => $query->orWhereRaw('LOWER(name) = ?', [mb_strtolower($name)]))
+            ->value('id');
+    }
+
+    /**
+     * Montants du contrat, repris tels que la plateforme les a calculés.
+     *
+     * @param  array<string, mixed>  $quotation
+     * @return array<string, int|null>
+     */
+    private static function amounts(array $quotation): array
+    {
+        $guarantees = collect($quotation['guarantees'] ?? [])->pluck('amount', 'code');
+
+        return [
+            'base_amount' => 0,
+            'rc_amount' => (int) ($guarantees['RC'] ?? 0),
+            'defence_appeal_amount' => (int) ($guarantees['DR'] ?? 0),
+            'person_transport_amount' => (int) ($guarantees['IPT'] ?? 0),
+            'optional_guarantees_amount' => (int) $guarantees->except(['RC', 'DR', 'IPT'])->sum(),
+            'accessory_amount' => (int) ($quotation['accessory'] ?? 0),
+            'agency_accessory' => (int) ($quotation['broker_accessory'] ?? 0),
+            'taxes_amount' => (int) ($quotation['taxes'] ?? 0),
+            'fga_amount' => (int) ($quotation['fga'] ?? 0),
+            'cedeao_amount' => (int) ($quotation['cedeao'] ?? 0),
+            'cp_amount' => (int) ($quotation['cima'] ?? 0),
+            'reduction_amount' => 0,
+            'total_reduction_amount' => 0,
+            'prime_ttc' => (int) $quotation['total'],
+            'total_amount' => (int) $quotation['total'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $quotation
+     * @return list<array{code: string, label: string, amount: int}>
+     */
+    private static function otherGuarantees(array $quotation): array
+    {
+        return array_values(array_filter($quotation['guarantees'] ?? [], fn (array $line): bool => ! in_array($line['code'], ['RC', 'DR', 'IPT'], true)));
+    }
+}

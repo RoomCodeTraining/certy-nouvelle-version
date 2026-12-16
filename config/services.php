@@ -53,4 +53,13 @@ return [
         'base_url' => env('ASACI_BASE_URL', 'https://api.asaci.ci'),
     ],
 
+    /*
+    | API « provider » de la plateforme ASACI : affaires nouvelles, avenants, prime et paiement.
+    | L'adresse et les identifiants du cabinet sont saisis dans Paramètres › Connexion ASACI.
+    */
+    'asaci_platform' => [
+        'timeout' => (int) env('ASACI_PLATFORM_TIMEOUT', 30),
+        'user_agent' => env('ASACI_PLATFORM_USER_AGENT'),
+    ],
+
 ];
