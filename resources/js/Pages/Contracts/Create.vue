@@ -20,7 +20,7 @@ const props = defineProps({
 
 const title = props.initial.parent ? 'Renouveler un contrat' : 'Nouvelle affaire';
 const breadcrumbs = [{ label: 'Contrats', href: '/contracts' }, { label: title }];
-const isRoot = computed(() => usePage().props.auth?.user?.is_root === true);
+const canConnect = computed(() => usePage().props.auth?.user?.can_manage_asaci_connection === true);
 
 const companies = computed(() => props.platform.companies);
 const durations = computed(() => props.platform.durations);
@@ -91,12 +91,12 @@ function submit() {
             <p class="mt-1 text-sm text-slate-600">
                 {{
                     platform.error ??
-                    (isRoot
+                    (canConnect
                         ? 'Renseignez les accès ASACI du cabinet pour produire.'
                         : 'Demandez à l’administrateur du cabinet de renseigner les accès ASACI.')
                 }}
             </p>
-            <Link v-if="!platform.connected && isRoot" :href="route('settings.asaci')" :class="[primaryButton, 'mt-4']">
+            <Link v-if="!platform.connected && canConnect" :href="route('settings.asaci')" :class="[primaryButton, 'mt-4']">
                 Configurer la connexion
             </Link>
             <Link v-else-if="platform.connected" :href="route('contracts.create')" :class="[secondaryButton, 'mt-4']">Réessayer</Link>

@@ -303,6 +303,32 @@ class AsaciJourneyTest extends TestCase
         $this->get('/settings/asaci')->assertOk()->assertDontSee('secret"', false);
     }
 
+    public function test_broker_administrator_connects_the_brokerage_without_global_access(): void
+    {
+        $this->user->forceFill(['user_role_code' => 'broker_admin', 'user_role_name' => 'Administrateur courtier'])->save();
+        $this->actingAs($this->user);
+        AsaciConnection::query()->delete();
+
+        $this->get('/contracts/create')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('platform.connected', false)
+            ->where('auth.user.can_manage_asaci_connection', true)
+            ->where('auth.user.is_root', false));
+        $this->get('/settings/asaci')->assertOk();
+        $this->put('/settings/asaci', ['mode' => 'api_key', 'base_url' => self::PLATFORM, 'workspace' => 'ws', 'broker_code' => 'BRK', 'api_key' => 'key', 'api_secret' => 'secret'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame($this->user->id, AsaciConnection::current()->connected_by_id);
+        $this->get('/settings/profile')->assertForbidden();
+        $this->get('/settings/report-period')->assertForbidden();
+    }
+
+    public function test_other_roles_cannot_open_the_connection(): void
+    {
+        foreach (['standard_user', 'office_admin', null] as $role) {
+            $this->user->forceFill(['user_role_code' => $role])->save();
+            $this->actingAs($this->user->fresh())->get('/settings/asaci')->assertForbidden();
+            $this->put('/settings/asaci', [])->assertForbidden();
+        }
+    }
+
     public function test_retired_screens_are_gone(): void
     {
         $this->actingAs($this->user);
