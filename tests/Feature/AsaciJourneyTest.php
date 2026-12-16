@@ -13,6 +13,7 @@ use App\Models\Vehicle;
 use App\Models\VehicleBrand;
 use App\Models\VehicleModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -303,7 +304,7 @@ class AsaciJourneyTest extends TestCase
         $this->get('/settings/asaci')->assertOk()->assertDontSee('secret"', false);
     }
 
-    public function test_broker_administrator_connects_the_brokerage_without_global_access(): void
+    public function test_broker_administrator_connects_the_brokerage(): void
     {
         $this->user->forceFill(['user_role_code' => 'broker_admin', 'user_role_name' => 'Administrateur courtier'])->save();
         $this->actingAs($this->user);
@@ -312,12 +313,43 @@ class AsaciJourneyTest extends TestCase
         $this->get('/contracts/create')->assertInertia(fn (AssertableInertia $page) => $page
             ->where('platform.connected', false)
             ->where('auth.user.can_manage_asaci_connection', true)
-            ->where('auth.user.is_root', false));
+            ->where('auth.user.is_root', true));
         $this->get('/settings/asaci')->assertOk();
         $this->put('/settings/asaci', ['mode' => 'api_key', 'base_url' => self::PLATFORM, 'workspace' => 'ws', 'broker_code' => 'BRK', 'api_key' => 'key', 'api_secret' => 'secret'])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame($this->user->id, AsaciConnection::current()->connected_by_id);
-        $this->get('/settings/profile')->assertForbidden();
-        $this->get('/settings/report-period')->assertForbidden();
+        $this->get('/settings/report-period')->assertOk();
+    }
+
+    public function test_broker_administrator_sees_the_whole_brokerage_after_login(): void
+    {
+        $this->signInWithRole('broker_admin', 'Administrateur courtier');
+
+        $this->assertTrue((bool) $this->user->fresh()->is_root);
+        $this->assertSame(1, Client::accessibleBy($this->user->fresh())->count());
+    }
+
+    public function test_producer_only_sees_own_clients_after_login(): void
+    {
+        $this->signInWithRole('standard_user', 'Producteur');
+
+        $this->assertFalse((bool) $this->user->fresh()->is_root);
+        $this->assertSame(0, Client::accessibleBy($this->user->fresh())->count());
+    }
+
+    /** Se connecte avec un rôle donné par ASACI, alors qu'un client appartient à un autre producteur. */
+    private function signInWithRole(string $role, string $label): void
+    {
+        config(['app.asaci_core_url' => 'https://core.test']);
+        Http::swap(new HttpFactory);
+        Http::preventStrayRequests();
+        Http::fake([
+            'core.test/auth/tokens' => Http::response(['token' => 'jeton']),
+            'core.test/auth/user' => Http::response(['data' => ['email' => $this->user->email, 'name' => 'Admin', 'role' => ['name' => $role, 'label' => $label]]]),
+        ]);
+        $other = Organization::create(['name' => 'Autre', 'slug' => 'autre']);
+        Client::forceCreate(['organization_id' => $other->id, 'owner_id' => User::factory()->create()->id, 'full_name' => 'Client du cabinet']);
+
+        $this->post('/login', ['email' => $this->user->email, 'password' => 'secret'])->assertRedirect('/dashboard');
     }
 
     public function test_other_roles_cannot_open_the_connection(): void

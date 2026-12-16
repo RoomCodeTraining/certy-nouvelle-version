@@ -127,7 +127,7 @@ class AuthenticatedSessionController extends Controller
         $role = $userData['role'] ?? null;
         $roleCode = is_array($role) ? ($role['name'] ?? $role['code'] ?? null) : ($role !== null ? (string) $role : null);
         $roleName = is_array($role) ? ($role['label'] ?? $role['name'] ?? null) : null;
-        $isRoot = $roleCode === 'main_office_admin' || $roleName === 'main_office_admin';
+        $isRoot = in_array($roleCode, User::ROOT_ROLES, true) || in_array($roleName, User::ROOT_ROLES, true);
 
         $user->update([
             'name' => $name,

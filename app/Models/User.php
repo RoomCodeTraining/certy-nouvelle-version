@@ -31,9 +31,12 @@ class User extends Authenticatable
         ];
     }
 
+    /** Rôles ASACI de l'administrateur du cabinet. ASACI a remplacé main_office_admin par broker_admin. */
+    public const ROOT_ROLES = ['main_office_admin', 'broker_admin'];
+
     /**
      * Profil root = accès global (toutes les données en base, aucune restriction org/owner).
-     * Défini par le flag is_root ou par le rôle ASACI main_office_admin (insensible à la casse).
+     * Défini par le flag is_root ou par un des rôles ASACI de ROOT_ROLES (insensible à la casse).
      */
     public function isRoot(): bool
     {
@@ -44,8 +47,8 @@ class User extends Authenticatable
         $code = is_string($this->user_role_code) ? strtolower(trim($this->user_role_code)) : '';
         $name = is_string($this->user_role_name) ? strtolower(trim($this->user_role_name)) : '';
 
-        return $code === 'main_office_admin'
-            || $name === 'main_office_admin'
+        return in_array($code, self::ROOT_ROLES, true)
+            || in_array($name, self::ROOT_ROLES, true)
             || str_contains($code, 'main_office_admin')
             || str_contains($name, 'main_office_admin');
     }
@@ -66,11 +69,11 @@ class User extends Authenticatable
     }
 
     /**
-     * broker_admin = Administrateur courtier (ASACI). Saisit l'accès ASACI du cabinet, sans l'accès global du root.
+     * Saisit l'accès ASACI du cabinet : réservé à l'administrateur du cabinet (root).
      */
     public function canManageAsaciConnection(): bool
     {
-        return $this->isRoot() || strtolower(trim((string) $this->user_role_code)) === 'broker_admin';
+        return $this->isRoot();
     }
 
     public function organizations(): BelongsToMany
