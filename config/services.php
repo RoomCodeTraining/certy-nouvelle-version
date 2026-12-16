@@ -54,6 +54,15 @@ return [
     ],
 
     /*
+    | API « provider » de la plateforme ASACI : affaires nouvelles, avenants, prime et paiement.
+    | L'adresse et les identifiants du cabinet sont saisis dans Paramètres › Connexion ASACI.
+    */
+    'asaci_platform' => [
+        'timeout' => (int) env('ASACI_PLATFORM_TIMEOUT', 30),
+        'user_agent' => env('ASACI_PLATFORM_USER_AGENT'),
+    ],
+
+    /*
     | Gateway eAttestation CI v3 (parcours de souscription : lien magique, pièces, contrôle prime, paiement ASAPay).
     | Token opaque fourni par l'équipe eAttestation CI (pas d'endpoint de login) et secret de signature des webhooks.
     | organization_code = code de la compagnie du contrat ; office_code = code de l'entité de courtage

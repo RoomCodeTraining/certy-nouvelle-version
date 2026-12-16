@@ -11,7 +11,8 @@ const CONTRACT_TYPE_LABELS = {
 
 export function contractTypeLabel(value) {
     if (value == null || value === '') return '—';
-    return CONTRACT_TYPE_LABELS[value] ?? value;
+    // Catégories ASACI sans type de contrat propre : « CAT_04 ».
+    return CONTRACT_TYPE_LABELS[value] ?? String(value).replace(/^CAT_/, "Catégorie ");
 }
 
 /**

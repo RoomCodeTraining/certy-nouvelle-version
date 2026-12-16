@@ -146,6 +146,12 @@ class Contract extends Model
 
     public const STATUS_EXPIRED = 'expired';
 
+    /** Police suspendue sur la plateforme ASACI. */
+    public const STATUS_SUSPENDED = 'suspended';
+
+    /** Statuts comptés dans la production (tableau de bord, rapports). */
+    public const PRODUCTION_STATUSES = [self::STATUS_VALIDATED, self::STATUS_ACTIVE];
+
     /** Préfixe et longueur après le tiret : 11 caractères alphanumériques majuscules (ex. CA-A7K9M2X4B1Q). */
     public const REFERENCE_PREFIX = 'CA-';
 
@@ -166,7 +172,7 @@ class Contract extends Model
     /**
      * Périmètre d'accès : contrats dont le client est accessible par l'utilisateur (root = tous via org, non-root = owner_id).
      */
-    public function scopeAccessibleBy(Builder $query, \App\Models\User $user): Builder
+    public function scopeAccessibleBy(Builder $query, User $user): Builder
     {
         return $query->whereIn('client_id', Client::query()->accessibleBy($user)->select('id'));
     }
@@ -272,6 +278,12 @@ class Contract extends Model
                 ->whereNot(fn (Builder $q) => $q->whereEndorsementContract()),
             default => null,
         };
+    }
+
+    /** Contrat émis par la plateforme ASACI : sa prime et son état viennent d'elle, jamais d'un calcul local. */
+    public function isFromAsaci(): bool
+    {
+        return $this->asaci_id !== null;
     }
 
     public function histories(): HasMany
@@ -390,6 +402,10 @@ class Contract extends Model
      */
     public function computeAndFillStoredAmounts(): void
     {
+        if ($this->isFromAsaci()) {
+            return;
+        }
+
         $amounts = $this->getGuaranteeAmountsArray();
         $totalGuarantees = array_sum($amounts);
 

@@ -254,7 +254,7 @@ const weekdays = [
                             Enregistrer
                         </button>
                         <Link
-                            href="/settings/config"
+                            href="/dashboard"
                             class="text-sm text-slate-600 hover:text-slate-900"
                         >
                             Annuler

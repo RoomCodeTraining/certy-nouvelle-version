@@ -10,3 +10,6 @@ Artisan::command('inspire', function () {
 
 // Vérifie chaque minute si un envoi est dû (heure configurée par ReportSetting)
 Schedule::command('report:send-export')->everyMinute();
+
+// Contrats et avenants ASACI payés par le client : repris dès leur émission
+Schedule::command('asaci:check-requests')->everyFiveMinutes()->withoutOverlapping();
