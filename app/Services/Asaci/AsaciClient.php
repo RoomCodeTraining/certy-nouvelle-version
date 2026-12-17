@@ -422,6 +422,34 @@ class AsaciClient
     }
 
     /**
+     * Taux BNS maximal (bonus pour non-sinistre, en %) de la proposition, selon ses véhicules : 0 quand aucun n'y a
+     * droit (catégorie 05 par exemple) ; null si la plateforme n'en donne pas.
+     *
+     * @throws AsaciException
+     */
+    public function bnsMaxRate(string $contractId): ?float
+    {
+        $answer = $this->get("/api/v1/provider/contracts/tarification/{$contractId}/bns-reductions/max-rates");
+        $maxRate = $answer['maxRate'] ?? $answer['data']['maxRate'] ?? null;
+
+        return is_numeric($maxRate) ? (float) $maxRate : null;
+    }
+
+    /**
+     * Taux BNS (en %, sur la responsabilité civile) de la proposition ; 0 le retire (la plateforme attend null).
+     *
+     * @return array<mixed>
+     *
+     * @throws AsaciException
+     */
+    public function setBnsRate(string $contractId, float $rate): array
+    {
+        $payload = ['bnsRate' => $rate > 0 ? (floor($rate) === $rate ? (int) $rate : $rate) : null];
+
+        return $this->send("/api/v1/provider/contracts/tarification/{$contractId}/bns-rate", fn (PendingRequest $request, string $path): Response => $request->timeout(60)->patch($path, $payload));
+    }
+
+    /**
      * Accessoire courtier (en %, sur la RC nette, ajouté à la prime TTC) d'une proposition ; 0 le retire.
      *
      * @return array<mixed>
