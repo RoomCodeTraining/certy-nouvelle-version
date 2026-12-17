@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleBrand;
 use App\Models\VehicleModel;
+use App\Services\Asaci\AsaciNewBusiness;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -361,6 +362,37 @@ class AsaciJourneyTest extends TestCase
         }
     }
 
+    public function test_bns_is_capped_by_the_platform_applied_and_removed_with_null(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness())->assertSessionHasNoErrors();
+        $request = AsaciRequest::sole();
+
+        $this->get("/asaci-requests/{$request->id}")->assertOk();
+        $this->assertSame(10.0, app(AsaciNewBusiness::class)->options($request->fresh())['max_bns']);
+
+        $this->put("/asaci-requests/{$request->id}/cover", ['bns_rate' => 15])->assertSessionHasErrors(['bns_rate' => 'BNS limité à 10 % pour ce véhicule.']);
+        Http::assertNotSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/bns-rate'));
+
+        $this->put("/asaci-requests/{$request->id}/cover", ['bns_rate' => 10])->assertSessionHasNoErrors();
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'PATCH' && str_ends_with($http->url(), '/tarification/CTR-1/bns-rate') && $http->data() === ['bnsRate' => 10]);
+        $this->assertEquals(10, $request->fresh()->details['cover']['bns_rate']);
+
+        $this->put("/asaci-requests/{$request->id}/cover", ['bns_rate' => 0])->assertSessionHasNoErrors();
+        Http::assertSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/bns-rate') && $http->data() === ['bnsRate' => null]);
+    }
+
+    public function test_a_vehicle_without_bns_cannot_get_one(): void
+    {
+        $this->platform['bns_max'] = 0;
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness())->assertSessionHasNoErrors();
+        $request = AsaciRequest::sole();
+
+        $this->put("/asaci-requests/{$request->id}/cover", ['bns_rate' => 5])->assertSessionHasErrors(['bns_rate' => 'Ce véhicule n’ouvre pas droit au BNS.']);
+        Http::assertNotSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/bns-rate'));
+    }
+
     public function test_retired_screens_are_gone(): void
     {
         $this->actingAs($this->user);
@@ -470,6 +502,7 @@ class AsaciJourneyTest extends TestCase
                 $path === '/contracts' && $method === 'POST' => isset($this->platform['refuse_proposal']) ? Http::response(['message' => $this->platform['refuse_proposal']], 422) : Http::response(['id' => 'CTR-1', 'proposalNumber' => 'PR-1']),
                 $path === '/contracts' => Http::response($this->platform['contracts'] ?? []),
                 $path === '/contracts/CTR-1' => Http::response(['contract' => ['id' => 'CTR-1', ...$this->platform['contract']], 'breakdown' => $this->platform['breakdown']]),
+                str_ends_with($path, '/tarification/CTR-1/bns-reductions/max-rates') => Http::response(['contractId' => 'CTR-1', 'scope' => 'MONO', 'maxRate' => $this->platform['bns_max'] ?? 10]),
                 $path === '/contracts/CTR-1/covers' => Http::response([['vehicleId' => 'VEH-1', 'vehicle' => $vehicle(), 'cover' => ['contractVehicleId' => 'CV-1']]]),
                 str_ends_with($path, '/payments/status') => Http::response(['status' => $this->platform['paid']]),
                 str_ends_with($path, '/payments') => Http::response($this->platform['payments']),

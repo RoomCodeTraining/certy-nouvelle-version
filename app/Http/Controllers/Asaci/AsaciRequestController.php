@@ -97,10 +97,12 @@ class AsaciRequestController extends Controller
                 'assistance' => ['nullable', 'string', $in($codes('assistance'))],
                 'discount_rate' => ['nullable', 'numeric', 'min:0', 'max:'.($options['max_discount'] ?? 100)],
                 'accessory_rate' => ['nullable', 'numeric', 'min:0', 'max:'.($options['max_accessory'] ?? 100)],
+                'bns_rate' => ['nullable', 'numeric', 'min:0', 'max:'.($options['max_bns'] ?? 100)],
             ], [
                 'in' => 'Ce choix n’est pas proposé pour ce véhicule.',
                 'discount_rate.max' => 'Réduction limitée à :max % par la compagnie.',
                 'accessory_rate.max' => 'Accessoire limité à :max % par la compagnie.',
+                'bns_rate.max' => ($options['max_bns'] ?? null) === 0.0 ? 'Ce véhicule n’ouvre pas droit au BNS.' : 'BNS limité à :max % pour ce véhicule.',
                 'numeric' => 'Indiquez un pourcentage.',
                 'min' => 'Indiquez un pourcentage positif.',
             ]);
@@ -113,6 +115,7 @@ class AsaciRequestController extends Controller
                 'assistance' => $data['assistance'] ?? null,
                 'discount_rate' => round((float) ($data['discount_rate'] ?? 0), 2),
                 'accessory_rate' => round((float) ($data['accessory_rate'] ?? 0), 2),
+                'bns_rate' => round((float) ($data['bns_rate'] ?? 0), 2),
             ];
             $this->requests->applyCover($asaciRequest, $cover, collect($options['formulas'])->firstWhere('code', $cover['formula'])['label'] ?? null);
 

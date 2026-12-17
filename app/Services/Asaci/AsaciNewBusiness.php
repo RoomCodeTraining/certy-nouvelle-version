@@ -95,7 +95,7 @@ class AsaciNewBusiness
     /**
      * Formules, garanties optionnelles et plafonds (en %) proposés pour la demande.
      *
-     * @return array{formulas: list<array<string, string>>, groups: list<array<string, mixed>>, max_discount: ?float, max_accessory: ?float}
+     * @return array{formulas: list<array<string, string>>, groups: list<array<string, mixed>>, max_discount: ?float, max_accessory: ?float, max_bns: ?float}
      *
      * @throws AsaciException
      */
@@ -108,13 +108,27 @@ class AsaciNewBusiness
             ...$this->catalog->covers($request->company, $request->details['vehicle']['category_code'] ?? null),
             'max_discount' => $rate('maxReductionRate'),
             'max_accessory' => $rate('maxBrokerAccessoryRate'),
+            'max_bns' => $this->bnsMaxRate($request),
         ];
+    }
+
+    /**
+     * Plafond BNS de la proposition ; s'il ne peut pas être lu, le formulaire reste utilisable et la plateforme
+     * borne elle-même le taux.
+     */
+    private function bnsMaxRate(AsaciRequest $request): ?float
+    {
+        try {
+            return $this->client->forCompany($request->company)->bnsMaxRate(self::contractId($request));
+        } catch (AsaciException) {
+            return null;
+        }
     }
 
     /**
      * Enregistre formule, garanties optionnelles, réduction et accessoire ; la plateforme recalcule la prime.
      *
-     * @param  array{formula: ?string, damage: list<string>, ipt: ?string, ic: ?string, assistance: ?string, discount_rate: float, accessory_rate: float}  $cover
+     * @param  array{formula: ?string, damage: list<string>, ipt: ?string, ic: ?string, assistance: ?string, discount_rate: float, accessory_rate: float, bns_rate: float}  $cover
      * @return array<string, mixed>
      *
      * @throws AsaciException
@@ -140,6 +154,10 @@ class AsaciNewBusiness
         ], fn (mixed $value): bool => filled($value)));
 
         $previous = (array) ($request->details['cover'] ?? []);
+
+        if ((float) ($previous['bns_rate'] ?? 0) !== $cover['bns_rate']) {
+            $client->setBnsRate($contractId, $cover['bns_rate']);
+        }
 
         if ((float) ($previous['discount_rate'] ?? 0) !== $cover['discount_rate']) {
             $client->setCommercialDiscountRate($contractId, $cover['discount_rate']);
