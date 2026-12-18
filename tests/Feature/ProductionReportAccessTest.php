@@ -65,7 +65,7 @@ class ProductionReportAccessTest extends TestCase
                 'start_date' => now()->startOfMonth()->toDateString(),
                 'end_date' => now()->startOfMonth()->addYear()->toDateString(),
                 'created_by_id' => $user->id,
-            ]);
+            ])->forceFill(['issued_on_asaci_platform' => $user->is($this->colleague)])->save();
         }
     }
 
@@ -73,7 +73,7 @@ class ProductionReportAccessTest extends TestCase
     {
         $this->actingAs($this->mainAdmin)->get('/reports/production')
             ->assertOk()
-            ->assertInertia(fn ($page) => $page->has('rows', 4));
+            ->assertInertia(fn ($page) => $page->has('rows', 4)->where('contracts.total', 4));
     }
 
     public function test_office_admin_sees_the_production_of_their_office_only(): void
@@ -82,11 +82,19 @@ class ProductionReportAccessTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('auth.user.can_view_production', true)
-                ->where('users', fn ($users) => collect($users)->pluck('name')->sort()->values()->all() === ['Admin Divo', 'Agent Divo']));
+                ->where('users', fn ($users) => collect($users)->pluck('name')->sort()->values()->all() === ['Admin Divo', 'Agent Divo'])
+                ->where('contracts.total', 2));
+
+        // Vue détaillée d'un producteur : ses contrats, avec leur origine.
+        $this->actingAs($this->officeAdmin)->get('/reports/production?user_id='.$this->colleague->id)
+            ->assertInertia(fn ($page) => $page
+                ->where('contracts.total', 1)
+                ->where('contracts.data.0.producer', 'Agent Divo')
+                ->where('contracts.data.0.issued_on_asaci_platform', true));
 
         // Filtrer sur un producteur d'un autre bureau ne révèle rien.
         $this->actingAs($this->officeAdmin)->get('/reports/production?user_id='.$this->otherOffice->id)
-            ->assertInertia(fn ($page) => $page->has('rows', 0));
+            ->assertInertia(fn ($page) => $page->has('rows', 0)->where('contracts.total', 0));
 
         $this->actingAs($this->officeAdmin)->get('/reports/production/export')->assertOk();
     }

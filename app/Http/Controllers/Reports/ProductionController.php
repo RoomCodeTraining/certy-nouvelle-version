@@ -7,6 +7,7 @@ use App\Models\Contract;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -38,7 +39,37 @@ class ProductionController extends Controller
                 'to' => $end->toDateString(),
             ],
             'users' => $users,
+            'contracts' => $this->contractList($request),
         ]);
+    }
+
+    /**
+     * Contrats du mois, un par ligne, pour la vue détaillée : même périmètre et mêmes filtres que les totaux.
+     */
+    private function contractList(Request $request): LengthAwarePaginator
+    {
+        $perPage = in_array((int) $request->input('per_page'), [10, 25, 50, 100], true) ? (int) $request->input('per_page') : 25;
+
+        return $this->productionQuery($request)[0]
+            ->with(['createdBy:id,name', 'client:id,full_name', 'vehicle:id,registration_number', 'company:id,name'])
+            ->orderByDesc('start_date')
+            ->orderByDesc('id')
+            ->paginate($perPage)
+            ->withQueryString()
+            ->through(fn (Contract $contract): array => [
+                'id' => $contract->id,
+                'reference' => $contract->reference,
+                'policy_number' => $contract->policy_number,
+                'producer' => $contract->createdBy?->name,
+                'client' => $contract->client?->full_name,
+                'registration' => $contract->vehicle?->registration_number,
+                'company' => $contract->company?->name,
+                'type' => $contract->contract_type,
+                'start_date' => $contract->start_date?->toDateString(),
+                'total_amount' => (int) ($contract->total_amount ?? 0),
+                'reduction_amount' => (int) ($contract->total_reduction_amount ?? 0),
+                'issued_on_asaci_platform' => (bool) $contract->issued_on_asaci_platform,
+            ]);
     }
 
     /**
@@ -195,27 +226,9 @@ class ProductionController extends Controller
      */
     private function buildData(Request $request, bool $forExport = false): array
     {
-        $month = $request->input('month');
-        if ($month) {
-            // Format attendu YYYY-MM
-            $start = Carbon::parse($month . '-01')->startOfMonth();
-        } else {
-            $start = Carbon::now()->startOfMonth();
-        }
-        $end = (clone $start)->endOfMonth();
+        [$query, $start, $end] = $this->productionQuery($request);
 
-        $query = $this->visibleTo(Contract::query(), $request->user())
-            ->with(['createdBy:id,name'])
-            ->whereIn('status', Contract::PRODUCTION_STATUSES)
-            // ->whereNotNull('attestation_number')
-            // Production mensuelle basée sur la date de début de contrat
-            ->whereBetween('start_date', [$start, $end]);
-
-        if ($request->filled('user_id')) {
-            $query->where('created_by_id', $request->input('user_id'));
-        }
-
-        $contracts = $query->get();
+        $contracts = $query->with(['createdBy:id,name'])->get();
 
         // Pour l'export Excel, on a besoin des relations pour la feuille "Contrats"
         if ($forExport) {
@@ -269,6 +282,27 @@ class ProductionController extends Controller
         })->all();
 
         return [$rows, $start, $end, $users];
+    }
+
+    /**
+     * Contrats comptés dans la production du mois choisi (date d'effet dans le mois), dans le périmètre de
+     * l'utilisateur et, s'il est filtré, pour un seul producteur.
+     *
+     * @return array{0: Builder<Contract>, 1: Carbon, 2: Carbon}
+     */
+    private function productionQuery(Request $request): array
+    {
+        $month = $request->input('month');
+        // Format attendu YYYY-MM
+        $start = $month ? Carbon::parse($month.'-01')->startOfMonth() : Carbon::now()->startOfMonth();
+        $end = (clone $start)->endOfMonth();
+
+        $query = $this->visibleTo(Contract::query(), $request->user())
+            ->whereIn('status', Contract::PRODUCTION_STATUSES)
+            ->whereBetween('start_date', [$start, $end])
+            ->when($request->filled('user_id'), fn (Builder $query) => $query->where('created_by_id', $request->input('user_id')));
+
+        return [$query, $start, $end];
     }
 
     /**

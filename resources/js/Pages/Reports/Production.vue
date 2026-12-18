@@ -1,7 +1,10 @@
 <script setup>
 import { computed, onMounted, ref } from "vue";
+import { Link } from "@inertiajs/vue3";
 import DashboardLayout from "@/Layouts/DashboardLayout.vue";
 import PageHeader from "@/Components/PageHeader.vue";
+import Paginator from "@/Components/Paginator.vue";
+import { formatDate } from "@/utils/formatDate";
 import { route } from "@/route";
 import { contractTypeLabel } from "@/utils/contractTypes";
 
@@ -11,6 +14,7 @@ const props = defineProps({
     period_label: { type: String, default: "" },
     period: { type: Object, default: () => ({ from: null, to: null }) },
     users: { type: Array, default: () => [] },
+    contracts: { type: Object, default: null },
 });
 
 const PRODUCTION_HINT_STORAGE_KEY = "dashboard:production-report-hint-dismissed";
@@ -60,6 +64,24 @@ const totals = computed(() => {
         avgReductionPct,
     };
 });
+
+/* Contrats du mois ---------------------------------------------------------- */
+
+// Paramètres gardés par la pagination et les liens : mois et utilisateur affichés.
+const contractQuery = computed(() =>
+    Object.fromEntries(
+        Object.entries({ month: props.filters?.month, user_id: props.filters?.user_id }).filter(([, value]) => value),
+    ),
+);
+const selectedUserName = computed(
+    () => props.users.find((u) => String(u.id) === String(props.filters?.user_id ?? ""))?.name ?? "",
+);
+
+/** Lien vers la liste des contrats d'un utilisateur, même mois. */
+function producerUrl(userId) {
+    const params = new URLSearchParams({ ...contractQuery.value, user_id: String(userId) });
+    return `/reports/production?${params.toString()}#contracts-title`;
+}
 
 const exportUrl = computed(() => {
     const params = new URLSearchParams();
@@ -271,7 +293,15 @@ function handleExportClick() {
                                 class="border-b border-slate-100 last:border-0 hover:bg-slate-50/50"
                             >
                                 <td class="py-3 px-4 text-slate-900">
-                                    {{ row.user_name }}
+                                    <Link
+                                        v-if="row.user_id && String(row.user_id) !== String(filters?.user_id ?? '')"
+                                        :href="producerUrl(row.user_id)"
+                                        class="hover:underline"
+                                        :title="`Voir les contrats de ${row.user_name}`"
+                                    >
+                                        {{ row.user_name }}
+                                    </Link>
+                                    <span v-else>{{ row.user_name }}</span>
                                 </td>
                                 <td class="py-3 px-4 text-slate-700">
                                     {{ contractTypeLabel(row.type) }}
@@ -301,6 +331,68 @@ function handleExportClick() {
                     </table>
                 </div>
             </section>
+            <!-- Contrats du mois -->
+            <section v-if="contracts" class="rounded-xl border border-slate-200 bg-white overflow-hidden" aria-labelledby="contracts-title">
+                <div class="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3 border-b border-slate-200">
+                    <h2 id="contracts-title" class="scroll-mt-20 text-sm font-semibold text-slate-900">Contrats du mois</h2>
+                    <span class="text-xs text-slate-500">
+                        {{ contracts.total }} contrat{{ contracts.total > 1 ? "s" : "" }}{{ selectedUserName ? ` · ${selectedUserName}` : "" }}
+                    </span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="bg-slate-50 border-b border-slate-200">
+                            <tr>
+                                <th class="text-left py-3 px-4 font-medium text-slate-600">Contrat</th>
+                                <th class="text-left py-3 px-4 font-medium text-slate-600">Producteur</th>
+                                <th class="text-left py-3 px-4 font-medium text-slate-600">Client · véhicule</th>
+                                <th class="text-left py-3 px-4 font-medium text-slate-600">Compagnie</th>
+                                <th class="text-left py-3 px-4 font-medium text-slate-600 whitespace-nowrap">Date d’effet</th>
+                                <th class="text-right py-3 px-4 font-medium text-slate-600">Réductions</th>
+                                <th class="text-right py-3 px-4 font-medium text-slate-600">Prime</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr
+                                v-for="contract in contracts.data"
+                                :key="contract.id"
+                                class="border-b border-slate-100 last:border-0 hover:bg-slate-50/50"
+                            >
+                                <td class="py-3 px-4">
+                                    <Link :href="route('contracts.show', contract.id)" class="font-medium whitespace-nowrap text-slate-900 hover:underline">
+                                        {{ contract.policy_number || contract.reference }}
+                                    </Link>
+                                    <p class="mt-0.5 flex items-center gap-1.5 text-xs whitespace-nowrap text-slate-500">
+                                        {{ contractTypeLabel(contract.type) }}
+                                        <span
+                                            v-if="contract.issued_on_asaci_platform"
+                                            class="rounded-full bg-emerald-50 px-1.5 py-px text-[11px] font-medium text-emerald-700"
+                                            title="Émis sur la nouvelle plateforme ASACI"
+                                        >
+                                            ASACI
+                                        </span>
+                                    </p>
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap text-slate-700">{{ contract.producer ?? "—" }}</td>
+                                <td class="py-3 px-4">
+                                    <p class="max-w-56 truncate text-slate-900">{{ contract.client ?? "—" }}</p>
+                                    <p class="font-mono text-xs text-slate-500">{{ contract.registration ?? "" }}</p>
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap text-slate-700">{{ contract.company ?? "—" }}</td>
+                                <td class="py-3 px-4 whitespace-nowrap text-slate-700 tabular-nums">{{ formatDate(contract.start_date) }}</td>
+                                <td class="py-3 px-4 text-right whitespace-nowrap text-slate-600 tabular-nums">
+                                    {{ contract.reduction_amount ? formatXOF(contract.reduction_amount) : "—" }}
+                                </td>
+                                <td class="py-3 px-4 text-right font-medium whitespace-nowrap text-slate-900 tabular-nums">{{ formatXOF(contract.total_amount) }}</td>
+                            </tr>
+                            <tr v-if="contracts.data.length === 0">
+                                <td colspan="7" class="py-8 px-4 text-center text-slate-500 text-sm">Aucun contrat pour les critères sélectionnés.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            <Paginator v-if="contracts?.total > 0" :paginator="contracts" :query-params="contractQuery" />
         </div>
     </DashboardLayout>
 </template>
