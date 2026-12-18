@@ -18,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
@@ -393,18 +394,36 @@ class AsaciJourneyTest extends TestCase
             ->where('commissions.data.0.producer', null));
     }
 
-    public function test_quote_can_be_downloaded_as_pdf_with_its_net_premium(): void
+    public function test_quote_pdf_comes_from_the_platform_with_a_local_fallback(): void
     {
         $this->actingAs($this->user)->get('/contracts/create');
         $this->post('/contracts', $this->newBusiness());
         $request = AsaciRequest::sole();
         $this->assertSame(50000, $request->quotation['net']);
+        $this->put("/asaci-requests/{$request->id}/cover", ['formula' => 'TIERS_COMPLET', 'damage' => ['DMG_GLASS'], 'ipt' => 'IPT_1', 'discount_rate' => 5])->assertSessionHasNoErrors();
+        $request->refresh();
 
+        // Devis de la plateforme ASACI, établi avec le véhicule, la période et la couverture de la demande.
         $response = $this->get("/asaci-requests/{$request->id}/devis")->assertOk();
-        $this->assertSame('application/pdf', $response->headers->get('Content-Type'));
+        $this->assertSame('%PDF-1.7 ASACI', $response->getContent());
         $this->assertStringContainsString("devis-{$request->reference}.pdf", (string) $response->headers->get('Content-Disposition'));
-        $this->assertStringStartsWith('%PDF', $response->getContent());
+        $start = $request->details['effective_date'];
+        Http::assertSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/pricing/proposal/pdf')
+            && $http['clientName'] === 'KOUASSI Jean'
+            && $http['simulation']['startsAt'] === "{$start}T00:00:00"
+            && $http['simulation']['endsAt'] === Carbon::parse($start)->addYear()->subDay()->toDateString().'T23:59:59'
+            && $http['simulation']['commercialDiscountRate'] == 5
+            && $http['simulation']['vehicles'] === [[
+                'reference' => 'AB123CD01', 'categoryCode' => '01', 'usageCode' => 'UV01', 'brand' => 'Toyota', 'model' => 'Yaris', 'energy' => 'SEES',
+                'horsepower' => 7, 'numberOfSeats' => 5, 'firstRegistrationDate' => '2019-05-01', 'formulaCode' => 'TIERS_COMPLET',
+                'withDamageGuarantee' => true, 'damageGuarantees' => ['DMG_GLASS'], 'iptGuarantees' => ['IPT_1'],
+            ]]);
 
+        // Plateforme indisponible : notre devis, avec la prime nette, est transmis à la place.
+        $this->platform['pdf_outage'] = true;
+        $response = $this->get("/asaci-requests/{$request->id}/devis")->assertOk();
+        $this->assertStringStartsWith('%PDF', $response->getContent());
+        $this->assertNotSame('%PDF-1.7 ASACI', $response->getContent());
         $html = view('asaci.quote', ['request' => $request->load('company'), 'quotation' => $request->quotation, 'details' => $request->details, 'organization' => 'Cabinet', 'start' => null, 'end' => null, 'logo' => null])->render();
         $this->assertStringContainsString('Prime nette', $html);
         $this->assertStringContainsString('50 000 F CFA', $html);
@@ -699,6 +718,7 @@ class AsaciJourneyTest extends TestCase
                 $path === '/subscribers' => Http::response(['id' => 'SUB-1']),
                 $path === '/contracts/proposals' => Http::response([]),
                 $path === '/commissions' => Http::response($this->platform['commissions'] ?? []),
+                $path === '/pricing/proposal/pdf' => ($this->platform['pdf_outage'] ?? false) ? Http::response('', 503) : Http::response('%PDF-1.7 ASACI', 200, ['Content-Type' => 'application/pdf']),
                 $path === '/contracts/cover/catalog' => Http::response([
                     'formulas' => [['code' => 'TIERS_COMPLET', 'label' => 'Tiers complet', 'applicableCategories' => '01,12'], ['code' => 'MOTO', 'applicableCategories' => '05']],
                     'optionalGuarantees' => ['damage' => [['code' => 'DMG_GLASS', 'label' => 'Bris de glaces', 'applicableCategories' => '01,12']], 'ipt' => [['code' => 'IPT_1', 'label' => 'Option 1']]],

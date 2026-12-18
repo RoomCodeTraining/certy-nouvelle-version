@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -83,14 +84,25 @@ class AsaciRequestController extends Controller
     }
 
     /**
-     * Devis PDF d'une affaire nouvelle tarifée, à transmettre au client : garanties, prime nette, frais, taxes et prime TTC.
+     * Devis PDF d'une affaire nouvelle tarifée, à transmettre au client : celui de la plateforme ASACI, ou à défaut le
+     * nôtre (garanties, prime nette, frais, taxes et prime TTC).
      */
-    public function quotePdf(Request $request, AsaciRequest $asaciRequest): HttpResponse
+    public function quotePdf(Request $request, AsaciRequest $asaciRequest, AsaciNewBusiness $newBusiness): HttpResponse
     {
         $this->authorizeRequest($request, $asaciRequest);
         $quotation = (array) $asaciRequest->quotation;
         abort_if($asaciRequest->isEndorsement() || ! isset($quotation['guarantees']), 404);
-        $asaciRequest->load(['client:id,full_name,phone,email', 'company:id,name', 'createdBy:id,name']);
+        $asaciRequest->load(['client:id,full_name,phone,email', 'company:id,name,asaci_code', 'createdBy:id,name']);
+        $filename = 'devis-'.$asaciRequest->reference.'.pdf';
+
+        try {
+            return response($newBusiness->proposalPdf($asaciRequest), 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            ]);
+        } catch (AsaciException $exception) {
+            Log::warning('Devis PDF ASACI indisponible, devis local transmis.', ['request' => $asaciRequest->reference, 'error' => $exception->getMessage()]);
+        }
 
         $details = (array) $asaciRequest->details;
         $start = filled($details['effective_date'] ?? null) ? CarbonImmutable::parse($details['effective_date']) : null;
@@ -103,17 +115,9 @@ class AsaciRequestController extends Controller
             'details' => $details,
             'organization' => Organization::query()->find($asaciRequest->organization_id)?->name,
             'start' => $start,
-            'end' => $start && $months ? self::expiry($start, $months) : null,
+            'end' => $start && $months ? AsaciNewBusiness::expiryDate($start, $months) : null,
             'logo' => is_file($logo) ? 'data:'.mime_content_type($logo).';base64,'.base64_encode((string) file_get_contents($logo)) : null,
-        ])->download('devis-'.$asaciRequest->reference.'.pdf');
-    }
-
-    /** Veille de la date anniversaire ; dernier jour du mois quand ce jour n'existe pas (31 janvier + 1 mois). */
-    private static function expiry(CarbonImmutable $start, int $months): CarbonImmutable
-    {
-        $anniversary = $start->addMonthsNoOverflow($months);
-
-        return $anniversary->day < $start->day ? $anniversary : $anniversary->subDay();
+        ])->download($filename);
     }
 
     public function quote(Request $request, AsaciRequest $asaciRequest): RedirectResponse
