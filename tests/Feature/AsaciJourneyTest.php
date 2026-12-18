@@ -113,6 +113,7 @@ class AsaciJourneyTest extends TestCase
         ]);
         $this->assertSame($this->user->id, $contract->created_by_id);
         $this->assertSame('Toyota', $contract->vehicle->brand->name);
+        $this->assertTrue($contract->issued_on_asaci_platform);
 
         // La prime vient de la plateforme : elle n'est jamais recalculée par les grilles.
         $contract->computeAndFillStoredAmounts();
@@ -191,6 +192,7 @@ class AsaciJourneyTest extends TestCase
         $this->assertSame('ZZ 999 YY 01', $contract->vehicle->fresh()->registration_number);
         $child = Contract::where('parent_id', $contract->id)->sole();
         $this->assertSame(['registration_change', 5000, Contract::STATUS_VALIDATED], [$child->endorsement_type, $child->total_amount, $child->status]);
+        $this->assertTrue($child->issued_on_asaci_platform);
         $this->assertTrue(Contract::query()->forDealScope('endorsement')->whereKey($child->id)->exists());
         $this->get("/contracts/{$child->id}")->assertOk();
     }
@@ -243,6 +245,8 @@ class AsaciJourneyTest extends TestCase
         $contract->vehicle->update(['registration_number' => 'AB-123-CD-01']);
         $this->post("/contracts/{$contract->id}/attach", ['policy_number' => 'pol-1'])->assertSessionHasNoErrors();
         $this->assertSame(['CTR-1', 'POL-1'], [$contract->fresh()->asaci_id, $contract->fresh()->policy_number]);
+        // Rattaché à sa police, il n'a pas été émis par la plateforme.
+        $this->assertFalse($contract->fresh()->issued_on_asaci_platform);
     }
 
     public function test_paid_link_cannot_be_cancelled(): void
