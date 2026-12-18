@@ -60,6 +60,7 @@ class AsaciVehicles
             'genderId' => $input['gender_id'],
             'circulationCityId' => $input['circulation_city_id'],
             'horsepower' => isset($input['horsepower']) ? (int) $input['horsepower'] : null,
+            'engineDisplacementCc' => isset($input['engine_displacement_cc']) ? (int) $input['engine_displacement_cc'] : null,
             'numberOfSeats' => (int) $input['number_of_seats'],
             'payloadTons' => (float) $input['payload_tons'],
             'firstRegistrationDate' => $input['first_registration_date'],
