@@ -37,6 +37,9 @@ const loading = ref(false);
 const scenarios = ref([]);
 const applying = ref(null);
 const applyError = computed(() => usePage().props.errors?.cover ?? '');
+// Dernier essai appliqué : la prime de la proposition y correspond, il ne reste qu'à valider.
+const justApplied = ref(false);
+const emit = defineEmits(['pending', 'validate']);
 
 const isCurrent = computed(() => keyOf(choice) === keyOf(snapshot(props.cover)));
 
@@ -89,6 +92,7 @@ watch(
             errors.value = {};
             return;
         }
+        justApplied.value = false;
         timer = setTimeout(simulate, 600);
     },
     { deep: true },
@@ -96,6 +100,8 @@ watch(
 onUnmounted(() => clearTimeout(timer));
 
 const fresh = computed(() => result.value && resultKey.value === keyOf(choice));
+watch(fresh, (value) => emit('pending', !!value && !isCurrent.value), { immediate: true });
+watch(isCurrent, (value) => value && emit('pending', false));
 const gap = (total) => (props.currentTotal == null ? null : total - props.currentTotal);
 const gapLabel = (total) => {
     const value = gap(total);
@@ -129,6 +135,11 @@ function apply(value, key) {
             only: ['request', 'flash', 'errors'],
             onStart: () => (applying.value = key),
             onFinish: () => (applying.value = null),
+            onSuccess: (page) => {
+                if (page.props.errors?.cover) return;
+                Object.assign(choice, snapshot(value));
+                justApplied.value = true;
+            },
         },
     );
 }
@@ -149,7 +160,17 @@ function apply(value, key) {
 
         <!-- Résultat de l'essai en cours -->
         <div class="border-t border-slate-200 bg-slate-50/60 px-5 py-4 sm:px-6" aria-live="polite">
-            <p v-if="isCurrent" class="text-sm text-slate-500">Changez la formule ou les garanties : la prime correspondante s’affiche ici.</p>
+            <div v-if="isCurrent && justApplied" class="flex flex-wrap items-center justify-between gap-3">
+                <p class="text-sm text-emerald-800">✓ Choix appliqué : la prime de la proposition est à jour. Il ne reste qu’à la valider.</p>
+                <button type="button" :class="primaryButton" @click="emit('validate')">Aller à la validation →</button>
+            </div>
+            <div v-else-if="isCurrent" class="flex flex-wrap items-center justify-between gap-3">
+                <p class="text-sm text-slate-500">
+                    Prime actuelle de la proposition : <span class="font-semibold tabular-nums text-slate-900">{{ money(currentTotal) }}</span>.
+                    Changez la formule ou les garanties pour voir une autre prime.
+                </p>
+                <button type="button" :class="secondaryButton" @click="emit('validate')">Valider cette prime →</button>
+            </div>
             <p v-else-if="loading" class="flex items-center gap-2 text-sm text-slate-500" role="status">
                 <span class="size-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-900" aria-hidden="true" />
                 Calcul par la plateforme ASACI…

@@ -78,7 +78,8 @@ class AsaciJourneyTest extends TestCase
             ->assertSessionHasNoErrors()
             ->assertSessionHas('asaci_vehicle', fn (array $vehicle): bool => $vehicle['asaci_id'] === 'VEH-1' && $vehicle['category_code'] === '01');
 
-        $this->post('/contracts', $this->newBusiness())->assertSessionHasNoErrors();
+        $this->post('/contracts', $this->newBusiness())->assertSessionHasNoErrors()
+            ->assertRedirect('/asaci-requests/'.AsaciRequest::sole()->id);
         $request = AsaciRequest::sole();
         $this->assertSame(AsaciRequest::STATUS_QUOTED, $request->status);
         $this->assertSame(69000, $request->amount);
@@ -176,7 +177,7 @@ class AsaciJourneyTest extends TestCase
     {
         $this->actingAs($this->user)->get('/contracts/create');
         $this->platform['refuse_proposal'] = 'Véhicule déjà assuré';
-        $this->post('/contracts', $this->newBusiness());
+        $this->post('/contracts', $this->newBusiness())->assertRedirect('/asaci-requests/'.AsaciRequest::sole()->id);
         $request = AsaciRequest::sole();
         $this->assertSame(AsaciRequest::STATUS_DRAFT, $request->status);
         $this->assertSame('Plateforme ASACI : Véhicule déjà assuré', $request->error);
