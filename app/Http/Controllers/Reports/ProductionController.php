@@ -314,16 +314,9 @@ class ProductionController extends Controller
      */
     private function visibleTo(Builder $query, User $user): Builder
     {
-        if ($user->isRoot()) {
-            return $query;
-        }
+        $team = $user->visibleProducers();
 
-        $office = strtolower(trim((string) $user->office_code));
-        $team = $office === ''
-            ? User::query()->whereKey($user->id)
-            : User::query()->whereRaw('LOWER(TRIM(office_code)) = ?', [$office]);
-
-        return $query->whereIn('created_by_id', $team->select('id'));
+        return $team === null ? $query : $query->whereIn('created_by_id', $team->select('id'));
     }
 }
 

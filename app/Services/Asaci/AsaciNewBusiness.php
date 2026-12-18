@@ -244,6 +244,18 @@ class AsaciNewBusiness
     }
 
     /**
+     * Paiements ASAPay de la proposition, tels que la plateforme les connaît.
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws AsaciException
+     */
+    public function payments(AsaciRequest $request): array
+    {
+        return $this->client->forCompany($request->company)->contractPayments(self::contractId($request));
+    }
+
+    /**
      * @throws AsaciException
      */
     public function isPaid(AsaciRequest $request): bool

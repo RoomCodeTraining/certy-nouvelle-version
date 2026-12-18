@@ -161,6 +161,9 @@ onUnmounted(() => clearInterval(timer));
                 <section v-if="request.status === 'payment' && request.payment" :class="cardClass">
                     <h2 class="text-sm font-semibold text-slate-900">Lien de paiement</h2>
                     <p class="mt-1 mb-4 text-sm text-slate-600">À transmettre au client. {{ isEndorsement ? 'L’avenant' : 'Le contrat' }} est émis après son paiement.</p>
+                    <p v-if="request.payment_failed" class="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+                        ASAPay signale ce paiement comme échoué ou expiré : annulez le lien, puis générez-en un nouveau pour le client.
+                    </p>
                     <div class="flex flex-wrap gap-2">
                         <button type="button" :class="primaryButton" @click="copyLink">{{ copied ? 'Lien copié' : 'Copier le lien' }}</button>
                         <a :href="request.payment.link" target="_blank" rel="noopener noreferrer" :class="secondaryButton">Ouvrir</a>

@@ -53,6 +53,7 @@ export function route(name, ...params) {
         'contracts.generate-attestation': (id) => `/contracts/${id}/generate-attestation`,
         'contracts.destroy': (id) => `/contracts/${id}`,
         'reports.production.index': () => '/reports/production',
+        'payments.index': () => '/encaissements',
         'reports.production.export': () => '/reports/production/export',
         'digital.attestations': () => '/digital/attestations',
         'digital.attestations-externes': () => '/digital/attestations-externes',

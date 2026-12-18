@@ -87,6 +87,9 @@ onMounted(() => {
     if (isProductionMenuActive()) {
         productionOpen.value = true;
     }
+    if (isFinanceMenuActive()) {
+        financeOpen.value = true;
+    }
 });
 onUnmounted(() => {
     document.removeEventListener("click", closeMenus);
@@ -143,6 +146,15 @@ const navItems = computed(() => {
 });
 
 const productionOpen = ref(false);
+
+/* Finances : chacun voit les siens ; l'administrateur représentation son bureau, l'administrateur du cabinet tout. */
+const financeOpen = ref(false);
+const financeItems = [
+    { href: "/encaissements", label: "Encaissements", icon: "wallet" },
+];
+function isFinanceMenuActive() {
+    return financeItems.some((item) => page.url.startsWith(item.href));
+}
 const digitalOpen = ref(false);
 const digitalItems = computed(() => {
     const items = [
@@ -305,6 +317,9 @@ const iconPaths = {
     documentText:
         "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z",
     chart: "M4 20h16M7 20V10m5 10V6m5 14V4",
+    wallet: "M3 7a2 2 0 012-2h12a2 2 0 012 2v2M3 7v10a2 2 0 002 2h14a2 2 0 002-2v-6a2 2 0 00-2-2H5a2 2 0 01-2-2zm13 6h.01",
+    cash: "M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z",
+    percent: "M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z",
     table: "M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z",
 };
 </script>
@@ -516,6 +531,60 @@ const iconPaths = {
                                         />
                                     </svg>
                                     {{ p.label }}
+                                </Link>
+                            </div>
+                        </Transition>
+                    </div>
+                    <!-- Finances : encaissements, commissions -->
+                    <div class="pt-1">
+                        <button
+                            type="button"
+                            class="flex items-center gap-2.5 px-3 py-2.5 text-sm w-full text-left rounded-lg transition-colors"
+                            :class="
+                                financeOpen || isFinanceMenuActive()
+                                    ? 'text-slate-900 bg-slate-100 font-medium'
+                                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                            "
+                            @click="financeOpen = !financeOpen"
+                        >
+                            <svg class="w-4 h-4 shrink-0 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="iconPaths.wallet" />
+                            </svg>
+                            Finances
+                            <svg
+                                class="w-4 h-4 ml-auto shrink-0 transition-transform"
+                                :class="financeOpen ? 'rotate-90' : ''"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="iconPaths.chevronRight" />
+                            </svg>
+                        </button>
+                        <Transition
+                            enter-active-class="transition ease-out duration-100"
+                            enter-from-class="opacity-0 -translate-y-1"
+                            enter-to-class="opacity-100 translate-y-0"
+                            leave-active-class="transition ease-in duration-75"
+                            leave-from-class="opacity-100 translate-y-0"
+                            leave-to-class="opacity-0 -translate-y-1"
+                        >
+                            <div v-show="financeOpen || isFinanceMenuActive()" class="pl-6 pr-2 pb-1 space-y-0.5">
+                                <Link
+                                    v-for="f in financeItems"
+                                    :key="f.href"
+                                    :href="f.href"
+                                    class="flex items-center gap-2 px-3 py-2 text-sm rounded-lg transition-colors"
+                                    :class="
+                                        page.url.startsWith(f.href)
+                                            ? 'text-brand-primary bg-brand-primary/10 font-medium'
+                                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                    "
+                                >
+                                    <svg class="w-4 h-4 shrink-0 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="iconPaths[f.icon] || iconPaths.wallet" />
+                                    </svg>
+                                    {{ f.label }}
                                 </Link>
                             </div>
                         </Transition>
@@ -1124,6 +1193,26 @@ const iconPaths = {
                                         />
                                     </svg>
                                     {{ p.label }}
+                                </Link>
+                            </div>
+                            <div class="pt-3 mt-3 border-t border-slate-200 space-y-0.5">
+                                <p class="px-3 py-1.5 text-xs font-medium text-slate-400 uppercase tracking-wider">Finances</p>
+                                <Link
+                                    v-for="f in financeItems"
+                                    :key="'m-' + f.href"
+                                    :href="f.href"
+                                    class="flex items-center gap-2 px-3 py-2 text-sm rounded-lg"
+                                    :class="
+                                        page.url.startsWith(f.href)
+                                            ? 'text-brand-primary bg-brand-primary/10 font-medium'
+                                            : 'text-slate-600 hover:bg-slate-100'
+                                    "
+                                    @click="mobileMenuOpen = false"
+                                >
+                                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="iconPaths[f.icon] || iconPaths.wallet" />
+                                    </svg>
+                                    {{ f.label }}
                                 </Link>
                             </div>
                             <div

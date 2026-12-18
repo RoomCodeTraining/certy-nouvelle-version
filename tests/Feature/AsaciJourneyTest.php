@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AsaciConnection;
+use App\Models\AsaciPayment;
 use App\Models\AsaciRequest;
 use App\Models\Client;
 use App\Models\Company;
@@ -312,6 +313,51 @@ class AsaciJourneyTest extends TestCase
         $this->assertSame(['CTR-1', 'POL-1'], [$contract->fresh()->asaci_id, $contract->fresh()->policy_number]);
         // Rattaché à sa police, il n'a pas été émis par la plateforme.
         $this->assertFalse($contract->fresh()->issued_on_asaci_platform);
+    }
+
+    public function test_payment_links_are_tracked_from_pending_to_failed_cancelled_and_received(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness());
+        $request = AsaciRequest::sole();
+
+        $this->post("/asaci-requests/{$request->id}/accept")->assertSessionHasNoErrors();
+        $payment = AsaciPayment::sole();
+        $this->assertSame([AsaciPayment::STATUS_PENDING, 69000, 'https://pay.test/1', $this->user->id], [$payment->status, $payment->amount, $payment->link, $payment->created_by_id]);
+        $this->get('/encaissements?tab=pending')->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Finance/Payments')
+            ->where('summary.pending', ['count' => 1, 'amount' => 69000])
+            ->where('payments.data.0.link', 'https://pay.test/1'));
+
+        // ASAPay signale le lien expiré : le paiement passe en échec, la demande le signale.
+        $this->platform['payments'][0]['status'] = 'EXPIRED';
+        $this->artisan('asaci:check-requests')->assertSuccessful();
+        $this->assertSame([AsaciPayment::STATUS_FAILED, 'EXPIRED'], [$payment->fresh()->status, $payment->fresh()->asaci_status]);
+        $this->get("/asaci-requests/{$request->id}")->assertInertia(fn (AssertableInertia $page) => $page->where('request.payment_failed', true));
+
+        $this->post("/asaci-requests/{$request->id}/cancel-payment")->assertSessionHasNoErrors();
+        $this->assertSame(AsaciPayment::STATUS_CANCELLED, $payment->fresh()->status);
+        $this->get('/encaissements?tab=failed')->assertInertia(fn (AssertableInertia $page) => $page->where('summary.failed.count', 1)->has('payments.data', 1));
+
+        // Nouveau lien, payé : il est reçu, l'ancien reste annulé.
+        $this->platform['payments'] = [];
+        $this->post("/asaci-requests/{$request->id}/accept")->assertSessionHasNoErrors();
+        $this->platform['paid'] = true;
+        $this->platform['contract'] = [...$this->platform['contract'], 'status' => 'ACTIVE', 'proposal' => false, 'policyNumber' => 'POL-1'];
+        $this->post("/asaci-requests/{$request->id}/check")->assertSessionHasNoErrors();
+
+        $this->assertSame([AsaciPayment::STATUS_CANCELLED, AsaciPayment::STATUS_PAID], AsaciPayment::query()->orderBy('id')->pluck('status')->all());
+        $this->assertNotNull(AsaciPayment::query()->where('status', AsaciPayment::STATUS_PAID)->sole()->paid_at);
+        $this->get('/encaissements')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('summary.all.count', 2)
+            ->where('summary.paid', ['count' => 1, 'amount' => 69000])
+            ->where('payments.data.0.status_label', 'Reçu')
+            ->where('payments.data.0.link', null));
+
+        // Un autre producteur ne voit pas ces paiements.
+        $other = User::factory()->create();
+        $other->organizations()->attach($this->organization->id, ['role' => 'member']);
+        $this->actingAs($other)->get('/encaissements')->assertInertia(fn (AssertableInertia $page) => $page->where('summary.all.count', 0));
     }
 
     public function test_paid_link_cannot_be_cancelled(): void
