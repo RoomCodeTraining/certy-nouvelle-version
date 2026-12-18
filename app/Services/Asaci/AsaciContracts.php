@@ -336,6 +336,7 @@ class AsaciContracts
             ...array_filter([
                 'chassis_number' => $fields['chassis_number'],
                 'fiscal_power' => $fields['fiscal_power'],
+                'engine_capacity' => $fields['engine_capacity'],
                 'seat_count' => $data['numberOfSeats'] ?? null,
                 'payload_capacity' => $data['payloadTons'] ?? null,
                 'first_registration_date' => $fields['first_registration_date'],

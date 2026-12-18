@@ -9,7 +9,7 @@ use Illuminate\Support\Arr;
 /**
  * Véhicule identifié par la plateforme ASACI : par immatriculation, par lecture de la carte grise ou par saisie.
  *
- * @phpstan-type VehicleFields array{asaci_id: string, registration: string, make: string, model: string, chassis_number: ?string, fiscal_power: ?int, energy: ?string, usage: ?string, category_code: ?string, category_label: ?string, first_registration_date: ?string}
+ * @phpstan-type VehicleFields array{asaci_id: string, registration: string, make: string, model: string, chassis_number: ?string, fiscal_power: ?int, engine_capacity: ?int, energy: ?string, usage: ?string, category_code: ?string, category_label: ?string, first_registration_date: ?string}
  */
 class AsaciVehicles
 {
@@ -74,6 +74,7 @@ class AsaciVehicles
             'genderId' => $input['gender_id'],
             'circulationCityId' => $input['circulation_city_id'],
             'horsepower' => isset($input['horsepower']) ? (int) $input['horsepower'] : null,
+            'engineDisplacementCc' => (int) $input['engine_displacement_cc'],
             'numberOfSeats' => (int) $input['number_of_seats'],
             'payloadTons' => (float) $input['payload_tons'],
             'firstRegistrationDate' => $input['first_registration_date'],
@@ -180,6 +181,7 @@ class AsaciVehicles
             'model' => (string) ($vehicle['model']['modelLabel'] ?? $vehicle['modelText'] ?? '—'),
             'chassis_number' => $vehicle['chassisNumber'] ?? null,
             'fiscal_power' => isset($vehicle['horsepower']) ? (int) $vehicle['horsepower'] : null,
+            'engine_capacity' => isset($vehicle['engineDisplacementCc']) ? (int) $vehicle['engineDisplacementCc'] : null,
             'energy' => $vehicle['energy']['energyLabel'] ?? null,
             'usage' => $vehicle['usage']['usageLabel'] ?? null,
             'category_code' => $vehicle['vehicleCategory']['categoryCode'] ?? null,

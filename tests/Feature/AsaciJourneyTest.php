@@ -113,6 +113,7 @@ class AsaciJourneyTest extends TestCase
         ]);
         $this->assertSame($this->user->id, $contract->created_by_id);
         $this->assertSame('Toyota', $contract->vehicle->brand->name);
+        $this->assertSame(125, $contract->vehicle->engine_capacity);
 
         // La prime vient de la plateforme : elle n'est jamais recalculée par les grilles.
         $contract->computeAndFillStoredAmounts();
@@ -122,6 +123,42 @@ class AsaciJourneyTest extends TestCase
         $this->get("/contracts/{$contract->id}/asaci-document")->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get('/contracts')->assertOk();
         $this->get('/api/statistics')->assertJson(['contrats_actifs' => 1, 'revenus_totaux' => 69000]);
+    }
+
+    public function test_manual_vehicle_creation_sends_required_displacement_brand_and_model_to_asaci(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+
+        $vehicle = [
+            'company_id' => $this->company->id,
+            'registration_number' => 'AB 123 CD 01',
+            'brand_id' => 'B',
+            'model_id' => 'M',
+            'usage_id' => 'U',
+            'vehicle_type_id' => 'T',
+            'gender_id' => 'G',
+            'vehicle_category_id' => 'CAT-01',
+            'circulation_city_id' => 'CITY-1',
+            'energy_id' => 'E',
+            'engine_displacement_cc' => 125,
+            'number_of_seats' => 2,
+            'payload_tons' => 0,
+            'first_registration_date' => today()->subYear()->toDateString(),
+            'new_value' => 1000000,
+        ];
+
+        $this->post('/contracts/create/vehicle', [...$vehicle, 'engine_displacement_cc' => null])
+            ->assertSessionHasErrors('engine_displacement_cc');
+
+        $this->post('/contracts/create/vehicle', $vehicle)
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('asaci_vehicle', fn (array $identified): bool => $identified['engine_capacity'] === 125);
+
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'POST'
+            && str_ends_with($http->url(), '/api/v1/vehicles')
+            && $http['brandId'] === 'B'
+            && $http['modelId'] === 'M'
+            && $http['engineDisplacementCc'] === 125);
     }
 
     public function test_company_vehicle_moves_to_category_12_before_the_proposal(): void
@@ -458,7 +495,7 @@ class AsaciJourneyTest extends TestCase
             $path = str_replace([self::PLATFORM.'/api/v1', '/provider'], '', strtok($http->url(), '?'));
             $method = $http->method();
             $vehicle = fn (): array => [
-                'id' => 'VEH-1', 'registrationNumber' => 'AB123CD01', 'numberOfSeats' => 5, 'horsepower' => 7, 'firstRegistrationDate' => '2019-05-01',
+                'id' => 'VEH-1', 'registrationNumber' => 'AB123CD01', 'numberOfSeats' => 5, 'horsepower' => 7, 'engineDisplacementCc' => 125, 'firstRegistrationDate' => '2019-05-01',
                 'brand' => ['id' => 'B', 'brandLabel' => 'Toyota'], 'model' => ['id' => 'M', 'modelLabel' => 'Yaris'], 'energy' => ['id' => 'E', 'energyCode' => 'SEES', 'energyLabel' => 'Essence'],
                 'usage' => ['id' => 'U', 'usageCode' => 'UV01', 'usageLabel' => 'Promenade'], 'vehicleType' => ['id' => 'T', 'typeCode' => 'TV09'], 'vehicleGender' => ['id' => 'G', 'genderCode' => 'GV04'],
                 'vehicleCategory' => ['id' => 'CAT-'.$this->platform['category'], 'categoryCode' => $this->platform['category'], 'categoryLabel' => 'Tourisme'],
@@ -492,6 +529,7 @@ class AsaciJourneyTest extends TestCase
                 ]),
                 $path === '/vehicles/categories' => Http::response([['id' => 'CAT-01', 'categoryCode' => '01', 'categoryLabel' => 'Tourisme'], ['id' => 'CAT-12', 'categoryCode' => '12', 'categoryLabel' => 'Professionnel']]),
                 in_array($path, ['/vehicles/brands', '/vehicles/models', '/vehicles/energies', '/vehicles/usages', '/vehicles/types', '/vehicles/genders', '/vehicles/circulation-cities'], true) => Http::response([]),
+                $path === '/vehicles' && $method === 'POST' => Http::response($vehicle()),
                 str_starts_with($path, '/vehicles/') => Http::response($vehicle()),
                 $path === '/subscribers' => Http::response(['id' => 'SUB-1']),
                 $path === '/contracts/proposals' => Http::response([]),

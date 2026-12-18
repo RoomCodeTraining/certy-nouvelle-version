@@ -33,6 +33,7 @@ class StoreNewBusinessRequest extends FormRequest
             'vehicle.make' => ['nullable', 'string', 'max:100'],
             'vehicle.model' => ['nullable', 'string', 'max:100'],
             'vehicle.fiscal_power' => ['nullable', 'integer'],
+            'vehicle.engine_capacity' => ['nullable', 'integer'],
             'vehicle.energy' => ['nullable', 'string', 'max:60'],
             'vehicle.usage' => ['nullable', 'string', 'max:150'],
             'vehicle.category_code' => ['nullable', 'string', 'max:10'],

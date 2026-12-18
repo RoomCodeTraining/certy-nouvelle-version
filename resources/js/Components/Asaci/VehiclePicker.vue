@@ -39,6 +39,7 @@ const manual = useForm({
     circulation_city_id: '',
     energy_id: '',
     horsepower: '',
+    engine_displacement_cc: '',
     number_of_seats: 5,
     payload_tons: 0,
     first_registration_date: '',
@@ -138,6 +139,7 @@ const firstError = (form) => form.errors.company_id ?? null;
                         vehicle.usage,
                         vehicle.energy,
                         vehicle.fiscal_power ? `${vehicle.fiscal_power} CV` : null,
+                        vehicle.engine_capacity ? `${vehicle.engine_capacity} cm³` : null,
                     ]
                         .filter(Boolean)
                         .join(' · ')
@@ -249,6 +251,9 @@ const firstError = (form) => form.errors.company_id ?? null;
                         </FormField>
                         <FormField label="Puissance fiscale (CV)" :error="manual.errors.horsepower">
                             <input v-model="manual.horsepower" type="number" min="1" max="99" :class="inputClass" />
+                        </FormField>
+                        <FormField label="Cylindrée (cm³)" required :error="manual.errors.engine_displacement_cc">
+                            <input v-model="manual.engine_displacement_cc" type="number" min="1" max="100000" :class="inputClass" />
                         </FormField>
                         <FormField label="1re mise en circulation" required :error="manual.errors.first_registration_date">
                             <input v-model="manual.first_registration_date" type="date" :max="today()" :class="inputClass" />

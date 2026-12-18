@@ -28,6 +28,7 @@ class CreateVehicleRequest extends FormRequest
         'firstRegistrationDate' => 'first_registration_date',
         'newValue' => 'new_value',
         'marketValue' => 'market_value',
+        'engineDisplacementCc' => 'engine_displacement_cc',
     ];
 
     public function authorize(): bool
@@ -61,6 +62,7 @@ class CreateVehicleRequest extends FormRequest
             'vehicle_category_id' => $id,
             'circulation_city_id' => $id,
             'horsepower' => ['nullable', 'integer', 'between:1,99'],
+            'engine_displacement_cc' => ['required', 'integer', 'between:1,100000'],
             'number_of_seats' => ['required', 'integer', 'between:1,100'],
             'payload_tons' => ['required', 'numeric', 'between:0,100'],
             'first_registration_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
@@ -77,6 +79,7 @@ class CreateVehicleRequest extends FormRequest
             'model_text.required_without' => 'Choisissez ou saisissez le modèle.',
             'chassis_number.regex' => '10 à 17 lettres ou chiffres, sans I, O ni Q.',
             'vehicle_category_id.required' => 'Aucune catégorie pour cet usage, ce type et ce genre.',
+            'engine_displacement_cc.between' => 'Indiquez une cylindrée comprise entre 1 et 100 000 cm³.',
             'between' => 'Valeur comprise entre :min et :max.',
             'integer' => 'Indiquez un nombre entier.',
             'first_registration_date.before_or_equal' => 'Cette date ne peut pas être dans le futur.',
