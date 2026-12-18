@@ -5,6 +5,7 @@ import FormField from '@/Components/Asaci/FormField.vue';
 import IconTabs from '@/Components/IconTabs.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
 import { route } from '@/route';
+import { useConfirm } from '@/Composables/useConfirm';
 import { inputClass, primaryButton, secondaryButton, today } from '@/utils/asaci';
 
 /** Véhicule identifié par la plateforme ASACI : immatriculation ou saisie. */
@@ -134,33 +135,68 @@ function setUsage() {
 }
 
 const firstError = (form) => form.errors.company_id ?? null;
+
+/* Véhicule créé ici par erreur : supprimé de la plateforme, la saisie reste pour être corrigée. */
+const { confirm } = useConfirm();
+const deleting = ref(false);
+const deleteError = ref('');
+async function destroyVehicle() {
+    const ok = await confirm({
+        title: 'Supprimer le véhicule',
+        message: `Le véhicule ${vehicle.value.registration} sera supprimé de la plateforme ASACI. Vous pourrez corriger la saisie et le créer à nouveau.`,
+        confirmLabel: 'Supprimer',
+        variant: 'danger',
+    });
+    if (!ok) return;
+    deleting.value = true;
+    deleteError.value = '';
+    router.delete(route('contracts.vehicle.destroy', vehicle.value.asaci_id), {
+        preserveScroll: true,
+        preserveState: true,
+        only: ['errors', 'flash'],
+        onSuccess: () => {
+            vehicle.value = null;
+            selectTab('manual');
+        },
+        onError: (errors) => (deleteError.value = errors.vehicle_delete ?? 'Suppression impossible.'),
+        onFinish: () => (deleting.value = false),
+    });
+}
 </script>
 
 <template>
     <!-- Véhicule reconnu -->
-    <div v-if="vehicle" class="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
-        <div class="min-w-0 text-sm">
-            <p class="font-semibold text-slate-900">
-                {{ vehicle.make }} {{ vehicle.model }}
-                <span class="ml-2 font-mono font-medium">{{ vehicle.registration }}</span>
-            </p>
-            <p class="mt-0.5 text-slate-600">
-                {{
-                    [
-                        vehicle.category_code ? `Catégorie ${vehicle.category_code}` : null,
-                        vehicle.usage,
-                        vehicle.energy,
-                        vehicle.fiscal_power ? `${vehicle.fiscal_power} CV` : null,
-                        vehicle.engine_capacity ? `${vehicle.engine_capacity} cm³` : null,
-                    ]
-                        .filter(Boolean)
-                        .join(' · ')
-                }}
-            </p>
+    <div v-if="vehicle" class="space-y-2">
+        <div class="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
+            <div class="min-w-0 text-sm">
+                <p class="font-semibold text-slate-900">
+                    {{ vehicle.make }} {{ vehicle.model }}
+                    <span class="ml-2 font-mono font-medium">{{ vehicle.registration }}</span>
+                </p>
+                <p class="mt-0.5 text-slate-600">
+                    {{
+                        [
+                            vehicle.category_code ? `Catégorie ${vehicle.category_code}` : null,
+                            vehicle.usage,
+                            vehicle.energy,
+                            vehicle.fiscal_power ? `${vehicle.fiscal_power} CV` : null,
+                            vehicle.engine_capacity ? `${vehicle.engine_capacity} cm³` : null,
+                        ]
+                            .filter(Boolean)
+                            .join(' · ')
+                    }}
+                </p>
+            </div>
+            <div class="flex items-center gap-4">
+                <button v-if="vehicle.created" type="button" class="text-sm font-medium text-slate-500 hover:text-red-600" :disabled="deleting" @click="destroyVehicle">
+                    {{ deleting ? 'Suppression…' : 'Supprimer' }}
+                </button>
+                <button type="button" class="text-sm font-medium text-slate-600 hover:text-slate-900" @click="vehicle = null">
+                    Changer
+                </button>
+            </div>
         </div>
-        <button type="button" class="text-sm font-medium text-slate-600 hover:text-slate-900" @click="vehicle = null">
-            Changer
-        </button>
+        <p v-if="deleteError" class="text-sm text-red-600" role="alert">{{ deleteError }}</p>
     </div>
 
     <div v-else class="space-y-4">

@@ -77,6 +77,7 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::post('/contracts', [NewBusinessController::class, 'store'])->name('contracts.store');
     Route::post('/contracts/create/vehicle/find', [NewBusinessController::class, 'findVehicle'])->name('contracts.vehicle.find');
     Route::post('/contracts/create/vehicle', [NewBusinessController::class, 'createVehicle'])->name('contracts.vehicle.create');
+    Route::delete('/contracts/create/vehicle/{vehicle}', [NewBusinessController::class, 'destroyVehicle'])->name('contracts.vehicle.destroy');
     Route::get('/contracts/endorse', [EndorsementController::class, 'select'])->name('contracts.endorse.select');
     Route::get('/contracts/{contract}/endorse', [EndorsementController::class, 'create'])->name('contracts.endorse');
     Route::post('/contracts/{contract}/endorse', [EndorsementController::class, 'store'])->name('contracts.endorse.store');
@@ -122,7 +123,6 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     // Encaissements et commissions : chacun les siens, son bureau pour l'administrateur représentation, tout pour le root
     Route::get('/encaissements', [PaymentController::class, 'index'])->name('payments.index');
     Route::get('/commissions', [CommissionController::class, 'index'])->name('commissions.index');
-
     // Rapport de production : tout le cabinet pour le root, son bureau pour l'administrateur représentation
     Route::get('/reports/production', [ProductionController::class, 'index'])->name('reports.production.index');
     Route::get('/reports/production/export', [ProductionController::class, 'export'])->name('reports.production.export');

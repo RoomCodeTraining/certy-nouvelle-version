@@ -434,6 +434,37 @@ class AsaciJourneyTest extends TestCase
         $this->actingAs($other)->get("/asaci-requests/{$request->id}/devis")->assertForbidden();
     }
 
+    public function test_a_vehicle_created_by_mistake_can_be_deleted_from_the_platform(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $manual = ['company_id' => $this->company->id, 'registration_number' => 'AB 123 CD 01', 'brand_id' => 'B', 'model_id' => 'M', 'energy_id' => 'E', 'usage_id' => 'U',
+            'vehicle_type_id' => 'T', 'gender_id' => 'G', 'vehicle_category_id' => 'CAT-01', 'circulation_city_id' => 'C', 'number_of_seats' => 5, 'payload_tons' => 0,
+            'first_registration_date' => '2019-05-01', 'new_value' => 10000000];
+        $deleted = fn (): int => count(Http::recorded(fn (HttpRequest $http): bool => $http->method() === 'DELETE' && str_ends_with($http->url(), '/provider/vehicles/VEH-1')));
+
+        // Un véhicule retrouvé par son immatriculation n'est pas supprimable : il peut servir à d'autres.
+        $this->post('/contracts/create/vehicle/find', ['registration' => 'AB 123 CD 01', 'company_id' => $this->company->id])
+            ->assertSessionHas('asaci_vehicle', fn (array $vehicle): bool => ! isset($vehicle['created']));
+        $this->delete('/contracts/create/vehicle/VEH-1')->assertForbidden();
+
+        // Créé par saisie : supprimable, une fois.
+        $this->post('/contracts/create/vehicle', $manual)->assertSessionHasNoErrors()
+            ->assertSessionHas('asaci_vehicle', fn (array $vehicle): bool => $vehicle['asaci_id'] === 'VEH-1' && $vehicle['created'] === true);
+        $this->platform['refuse_vehicle_delete'] = true;
+        $this->delete('/contracts/create/vehicle/VEH-1')->assertSessionHasErrors(['vehicle_delete' => 'Plateforme ASACI : Véhicule rattaché à un contrat']);
+        $this->platform['refuse_vehicle_delete'] = false;
+        $this->delete('/contracts/create/vehicle/VEH-1')->assertSessionHasNoErrors()->assertSessionHas('success', 'Véhicule supprimé de la plateforme ASACI.');
+        $this->assertSame(2, $deleted());
+        $this->delete('/contracts/create/vehicle/VEH-1')->assertForbidden();
+
+        // Utilisé par une demande : il faut d'abord l'abandonner.
+        $this->post('/contracts/create/vehicle', $manual)->assertSessionHasNoErrors();
+        $this->post('/contracts', $this->newBusiness());
+        $reference = AsaciRequest::sole()->reference;
+        $this->delete('/contracts/create/vehicle/VEH-1')->assertSessionHasErrors(['vehicle_delete' => "Ce véhicule est utilisé par la demande {$reference} : abandonnez-la d’abord."]);
+        $this->assertSame(2, $deleted());
+    }
+
     public function test_paid_link_cannot_be_cancelled(): void
     {
         $this->actingAs($this->user)->get('/contracts/create');
@@ -714,6 +745,10 @@ class AsaciJourneyTest extends TestCase
                 $path === '/vehicles' && $method === 'POST' => Http::response($vehicle()),
                 str_starts_with($path, '/vehicles/registration-number/') && ($this->platform['unknown_vehicle'] ?? false) => Http::response(['detail' => 'Vehicle not found'], 404),
                 str_starts_with($path, '/vehicles/registration-number/') && ($this->platform['vehicle_outage'] ?? false) => Http::response('', 503),
+                $method === 'DELETE' && str_starts_with($path, '/vehicles/') => ($this->platform['refuse_vehicle_delete'] ?? false)
+                    ? Http::response(['message' => 'Véhicule rattaché à un contrat'], 409)
+                    : Http::response('', 204),
+                $method === 'POST' && $path === '/vehicles' => Http::response($vehicle(), 201),
                 str_starts_with($path, '/vehicles/') => Http::response($vehicle()),
                 $path === '/subscribers' => Http::response(['id' => 'SUB-1']),
                 $path === '/contracts/proposals' => Http::response([]),

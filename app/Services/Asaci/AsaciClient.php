@@ -124,6 +124,16 @@ class AsaciClient
     }
 
     /**
+     * Supprime un véhicule de la plateforme (refusé s'il figure sur une proposition ou un contrat).
+     *
+     * @throws AsaciException
+     */
+    public function deleteVehicle(string $vehicleId): void
+    {
+        $this->send("/api/v1/provider/vehicles/{$vehicleId}", fn (PendingRequest $request, string $path): Response => $request->delete($path));
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function vehicle(string $vehicleId): array
