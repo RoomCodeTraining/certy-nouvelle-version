@@ -360,6 +360,39 @@ class AsaciJourneyTest extends TestCase
         $this->actingAs($other)->get('/encaissements')->assertInertia(fn (AssertableInertia $page) => $page->where('summary.all.count', 0));
     }
 
+    public function test_commissions_are_attributed_to_their_producer(): void
+    {
+        $contract = $this->issuedContract(['created_by_id' => $this->user->id]);
+        $this->platform['commissions'] = [
+            ['id' => 'COM-1', 'accrualDate' => now()->toIso8601String(), 'contractId' => 'CTR-1', 'policyNumber' => 'POL-1', 'endorsementCode' => 'AFFAIRE_NOUVELLE',
+                'subscriberName' => 'KOUASSI Jean', 'companyLabel' => 'SIDAM', 'baseAmount' => 50000, 'rate' => 12.5, 'commissionAmount' => 6250, 'taxAmount' => 469, 'netAmount' => 5781, 'status' => 'INTEGRATED'],
+            ['id' => 'COM-2', 'accrualDate' => now()->toIso8601String(), 'contractId' => 'AUTRE', 'policyNumber' => 'POL-X', 'endorsementCode' => 'AFFAIRE_NOUVELLE',
+                'baseAmount' => 40000, 'rate' => 10, 'commissionAmount' => 4000, 'taxAmount' => 300, 'netAmount' => 3700, 'status' => 'PAID'],
+            ['id' => 'COM-OLD', 'accrualDate' => now()->subMonths(2)->toIso8601String(), 'contractId' => 'CTR-1', 'baseAmount' => 1, 'commissionAmount' => 1, 'netAmount' => 1, 'status' => 'PAID'],
+        ];
+
+        // Le producteur ne voit que la sienne, sur le mois.
+        $this->actingAs($this->user)->get('/commissions')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Finance/Commissions')
+            ->where('error', null)
+            ->where('totals', ['base' => 50000, 'commission' => 6250, 'tax' => 469, 'net' => 5781, 'count' => 1])
+            ->where('commissions.data.0.policy_number', 'POL-1')
+            ->where('commissions.data.0.status_label', 'Intégrée')
+            ->where('producers', []));
+        $this->assertSame($this->user->id, $contract->created_by_id);
+
+        // L'administrateur du cabinet voit tout, y compris la commission non rattachée, et filtre par statut.
+        $admin = User::factory()->create(['is_root' => true]);
+        $admin->organizations()->attach($this->organization->id, ['role' => 'admin']);
+        $this->actingAs($admin)->get('/commissions')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('totals.net', 9481)
+            ->where('summary.all', 2)
+            ->where('summary.PAID', 1));
+        $this->get('/commissions?status=PAID')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('totals.count', 1)
+            ->where('commissions.data.0.producer', null));
+    }
+
     public function test_paid_link_cannot_be_cancelled(): void
     {
         $this->actingAs($this->user)->get('/contracts/create');
@@ -643,6 +676,7 @@ class AsaciJourneyTest extends TestCase
                 str_starts_with($path, '/vehicles/') => Http::response($vehicle()),
                 $path === '/subscribers' => Http::response(['id' => 'SUB-1']),
                 $path === '/contracts/proposals' => Http::response([]),
+                $path === '/commissions' => Http::response($this->platform['commissions'] ?? []),
                 $path === '/contracts/cover/catalog' => Http::response([
                     'formulas' => [['code' => 'TIERS_COMPLET', 'label' => 'Tiers complet', 'applicableCategories' => '01,12'], ['code' => 'MOTO', 'applicableCategories' => '05']],
                     'optionalGuarantees' => ['damage' => [['code' => 'DMG_GLASS', 'label' => 'Bris de glaces', 'applicableCategories' => '01,12']], 'ipt' => [['code' => 'IPT_1', 'label' => 'Option 1']]],
