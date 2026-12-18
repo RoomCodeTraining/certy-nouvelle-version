@@ -78,7 +78,7 @@ class AsaciJourneyTest extends TestCase
             ->assertSessionHasNoErrors()
             ->assertSessionHas('asaci_vehicle', fn (array $vehicle): bool => $vehicle['asaci_id'] === 'VEH-1' && $vehicle['category_code'] === '01');
 
-        $this->post('/contracts', $this->newBusiness())->assertSessionHasNoErrors()
+        $this->post('/contracts', [...$this->newBusiness(), 'next' => 'simulation'])->assertSessionHasNoErrors()
             ->assertRedirect('/asaci-requests/'.AsaciRequest::sole()->id);
         $request = AsaciRequest::sole();
         $this->assertSame(AsaciRequest::STATUS_QUOTED, $request->status);
@@ -124,6 +124,17 @@ class AsaciJourneyTest extends TestCase
         $this->get("/contracts/{$contract->id}/asaci-document")->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get('/contracts')->assertOk();
         $this->get('/api/statistics')->assertJson(['contrats_actifs' => 1, 'revenus_totaux' => 69000]);
+    }
+
+    public function test_create_proposal_opens_cover_and_validation(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+
+        $this->post('/contracts', [...$this->newBusiness(), 'next' => 'proposal'])->assertSessionHasNoErrors()
+            ->assertRedirect('/asaci-requests/'.AsaciRequest::sole()->id.'?tab=cover');
+        $this->assertSame(AsaciRequest::STATUS_QUOTED, AsaciRequest::sole()->status);
+
+        $this->post('/contracts', [...$this->newBusiness(), 'next' => 'autre'])->assertSessionHasErrors('next');
     }
 
     public function test_company_vehicle_moves_to_category_12_before_the_proposal(): void

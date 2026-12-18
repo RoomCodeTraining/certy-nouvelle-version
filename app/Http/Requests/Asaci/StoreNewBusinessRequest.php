@@ -27,6 +27,8 @@ class StoreNewBusinessRequest extends FormRequest
             'parent_id' => ['nullable', 'integer'],
             'client_id' => ['nullable', 'integer'],
             'replaces' => ['nullable', 'integer'],
+            // Suite choisie après le véhicule : simuler les garanties, ou créer la proposition et la valider.
+            'next' => ['nullable', Rule::in(['simulation', 'proposal'])],
             ...self::insuredRules(),
             'vehicle.asaci_id' => ['required', 'string', 'max:64'],
             'vehicle.registration' => ['nullable', 'string', 'max:30'],
