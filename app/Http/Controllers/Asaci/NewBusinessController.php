@@ -15,6 +15,7 @@ use App\Services\Asaci\AsaciClient;
 use App\Services\Asaci\AsaciException;
 use App\Services\Asaci\AsaciRequests;
 use App\Services\Asaci\AsaciVehicles;
+use App\Services\Asaci\UnknownVehicleException;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -108,11 +109,14 @@ class NewBusinessController extends Controller
 
     /**
      * Le véhicule reconnu revient à la page ; un refus de la plateforme s'affiche sous le champ concerné.
+     * Un véhicule inconnu est signalé à part (vehicle_unknown) : la page passe alors à la saisie manuelle.
      */
     private function identified(string $field, Closure $identify): RedirectResponse
     {
         try {
             return back()->with('asaci_vehicle', $identify());
+        } catch (UnknownVehicleException $exception) {
+            return back()->withErrors(['vehicle_unknown' => $exception->getMessage()]);
         } catch (AsaciException $exception) {
             $fields = collect($exception->violations)
                 ->mapWithKeys(fn (string $message, string $platformField): array => [CreateVehicleRequest::PLATFORM_FIELDS[$platformField] ?? $field => $message])

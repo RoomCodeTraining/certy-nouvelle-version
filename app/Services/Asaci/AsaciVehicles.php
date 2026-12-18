@@ -23,6 +23,7 @@ class AsaciVehicles
     /**
      * @return VehicleFields
      *
+     * @throws UnknownVehicleException quand la plateforme ne connaît pas l'immatriculation
      * @throws AsaciException
      */
     public function find(Company $company, string $registration): array
@@ -31,9 +32,7 @@ class AsaciVehicles
             return self::fields($this->client->forCompany($company)->vehicleByRegistration(self::registrationKey($registration)), 'Véhicule introuvable.');
         } catch (AsaciException $exception) {
             // Un véhicule inconnu répond 404 : ce n'est pas une panne.
-            throw $exception->response()?->status() === 404
-                ? AsaciException::refused('Véhicule inconnu de la plateforme ASACI : saisissez-le.')
-                : $exception;
+            throw $exception->response()?->status() === 404 ? new UnknownVehicleException : $exception;
         }
     }
 

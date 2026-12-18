@@ -72,11 +72,24 @@ function selectTab(value) {
     }
 }
 
+/** Immatriculation inconnue d'ASACI : on passe à la saisie manuelle, immatriculation reprise. */
+const unknownRegistration = ref('');
+
 function submit(form, name) {
     form.transform((data) => ({ ...data, company_id: props.companyId })).post(route(name), {
         preserveScroll: true,
         preserveState: true,
         only: ['vehicle', 'errors', 'flash'],
+        onSuccess: () => {
+            if (form === find) unknownRegistration.value = '';
+        },
+        onError: (errors) => {
+            if (form !== find || !errors.vehicle_unknown) return;
+            unknownRegistration.value = find.registration;
+            manual.registration_number = find.registration;
+            find.clearErrors('vehicle_unknown');
+            selectTab('manual');
+        },
     });
 }
 
@@ -172,6 +185,12 @@ const firstError = (form) => form.errors.company_id ?? null;
             </div>
 
             <template v-else>
+                <div v-if="unknownRegistration" class="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950" role="status">
+                    <p>
+                        Le véhicule <span class="font-mono font-semibold">{{ unknownRegistration }}</span> n’existe pas encore sur la plateforme ASACI.
+                        Créez-le en remplissant le formulaire ci-dessous : il sera enregistré chez ASACI puis repris dans la nouvelle affaire.
+                    </p>
+                </div>
                 <p v-if="referencesLoading" class="text-sm text-slate-500" role="status">Chargement des listes ASACI…</p>
                 <div v-else-if="!references" class="flex items-center gap-3 text-sm text-red-600">
                     <template v-if="referencesFailed">
