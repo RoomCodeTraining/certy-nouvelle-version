@@ -25,6 +25,18 @@ export function quotationLines(quotation) {
     ].filter(([, amount]) => amount);
 }
 
+/**
+ * Date d'échéance (AAAA-MM-JJ) d'une période : la veille de la date anniversaire. Si ce jour n'existe pas dans le
+ * mois d'arrivée (31 janvier + 1 mois), la période finit le dernier jour de ce mois. Indicative : ASACI la fixe.
+ */
+export function expiryDate(start, months) {
+    if (!start || !months) return '';
+    const [y, m, d] = start.split('-').map(Number);
+    const lastDay = new Date(y, m - 1 + Number(months) + 1, 0).getDate();
+    const end = d > lastDay ? new Date(y, m - 1 + Number(months), lastDay) : new Date(y, m - 1 + Number(months), d - 1);
+    return `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+}
+
 /** Date du jour (AAAA-MM-JJ) à l'heure locale. */
 export function today() {
     const now = new Date();
