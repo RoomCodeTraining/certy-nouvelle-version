@@ -356,6 +356,28 @@ class AsaciJourneyTest extends TestCase
             ->where('commissions.data.0.producer', null));
     }
 
+    public function test_quote_can_be_downloaded_as_pdf_with_its_net_premium(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness());
+        $request = AsaciRequest::sole();
+        $this->assertSame(50000, $request->quotation['net']);
+
+        $response = $this->get("/asaci-requests/{$request->id}/devis")->assertOk();
+        $this->assertSame('application/pdf', $response->headers->get('Content-Type'));
+        $this->assertStringContainsString("devis-{$request->reference}.pdf", (string) $response->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('%PDF', $response->getContent());
+
+        $html = view('asaci.quote', ['request' => $request->load('company'), 'quotation' => $request->quotation, 'details' => $request->details, 'organization' => 'Cabinet', 'start' => null, 'end' => null, 'logo' => null])->render();
+        $this->assertStringContainsString('Prime nette', $html);
+        $this->assertStringContainsString('50 000 F CFA', $html);
+
+        // Un autre producteur ne peut pas le télécharger.
+        $other = User::factory()->create();
+        $other->organizations()->attach($this->organization->id, ['role' => 'member']);
+        $this->actingAs($other)->get("/asaci-requests/{$request->id}/devis")->assertForbidden();
+    }
+
     public function test_paid_link_cannot_be_cancelled(): void
     {
         $this->actingAs($this->user)->get('/contracts/create');

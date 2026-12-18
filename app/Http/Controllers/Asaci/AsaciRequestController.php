@@ -5,14 +5,18 @@ namespace App\Http\Controllers\Asaci;
 use App\Http\Controllers\Controller;
 use App\Models\AsaciPayment;
 use App\Models\AsaciRequest;
+use App\Models\Organization;
 use App\Services\Asaci\AsaciClient;
 use App\Services\Asaci\AsaciException;
 use App\Services\Asaci\AsaciNewBusiness;
 use App\Services\Asaci\AsaciRequests;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -76,6 +80,40 @@ class AsaciRequestController extends Controller
                 }
             }),
         ]);
+    }
+
+    /**
+     * Devis PDF d'une affaire nouvelle tarifée, à transmettre au client : garanties, prime nette, frais, taxes et prime TTC.
+     */
+    public function quotePdf(Request $request, AsaciRequest $asaciRequest): HttpResponse
+    {
+        $this->authorizeRequest($request, $asaciRequest);
+        $quotation = (array) $asaciRequest->quotation;
+        abort_if($asaciRequest->isEndorsement() || ! isset($quotation['guarantees']), 404);
+        $asaciRequest->load(['client:id,full_name,phone,email', 'company:id,name', 'createdBy:id,name']);
+
+        $details = (array) $asaciRequest->details;
+        $start = filled($details['effective_date'] ?? null) ? CarbonImmutable::parse($details['effective_date']) : null;
+        $months = (int) ($details['duration_months'] ?? 0);
+        $logo = public_path(config('app.logo', 'logo.png'));
+
+        return Pdf::loadView('asaci.quote', [
+            'request' => $asaciRequest,
+            'quotation' => $quotation,
+            'details' => $details,
+            'organization' => Organization::query()->find($asaciRequest->organization_id)?->name,
+            'start' => $start,
+            'end' => $start && $months ? self::expiry($start, $months) : null,
+            'logo' => is_file($logo) ? 'data:'.mime_content_type($logo).';base64,'.base64_encode((string) file_get_contents($logo)) : null,
+        ])->download('devis-'.$asaciRequest->reference.'.pdf');
+    }
+
+    /** Veille de la date anniversaire ; dernier jour du mois quand ce jour n'existe pas (31 janvier + 1 mois). */
+    private static function expiry(CarbonImmutable $start, int $months): CarbonImmutable
+    {
+        $anniversary = $start->addMonthsNoOverflow($months);
+
+        return $anniversary->day < $start->day ? $anniversary : $anniversary->subDay();
     }
 
     public function quote(Request $request, AsaciRequest $asaciRequest): RedirectResponse

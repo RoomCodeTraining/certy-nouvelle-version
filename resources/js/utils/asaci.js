@@ -11,18 +11,22 @@ export function money(amount) {
     return amount == null ? '—' : `${Number(amount).toLocaleString('fr-FR')} FCFA`;
 }
 
-/** Lignes de la prime à afficher : garanties, puis frais et taxes non nuls. */
+/**
+ * Lignes de la prime à afficher, comme sur ASACI : garanties, prime nette (sous-total, troisième élément à true),
+ * puis frais et taxes non nuls.
+ */
 export function quotationLines(quotation) {
     if (!quotation?.guarantees) return [];
     return [
         ...quotation.guarantees.map((item) => [item.label, item.amount]),
+        ...(quotation.net != null ? [['Prime nette', quotation.net, true]] : []),
         ['Accessoires', quotation.accessory],
         ['Accessoire courtier', quotation.broker_accessory],
         ['Taxes', quotation.taxes],
         ['FGA', quotation.fga],
         ['Carte brune CEDEAO', quotation.cedeao],
         ['Certificat CIMA', quotation.cima],
-    ].filter(([, amount]) => amount);
+    ].filter(([, amount, subtotal]) => subtotal || amount);
 }
 
 /**
