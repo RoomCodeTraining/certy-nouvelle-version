@@ -68,6 +68,7 @@ class Contract extends Model
             'attestation_issued_at' => 'datetime',
             'is_double_cabine' => 'boolean',
             'metadata' => 'array',
+            'issued_on_asaci_platform' => 'boolean',
             'base_amount' => 'integer',
             'rc_amount' => 'integer',
             'defence_appeal_amount' => 'integer',
@@ -247,7 +248,10 @@ class Contract extends Model
         };
     }
 
-    /** Contrat émis par la plateforme ASACI : sa prime et son état viennent d'elle, jamais d'un calcul local. */
+    /**
+     * Contrat lié à une police ASACI, émis par la plateforme ou ancien contrat rattaché : sa prime et son état
+     * viennent d'elle, jamais d'un calcul local. Seuls les contrats émis par la plateforme ont issued_on_asaci_platform.
+     */
     public function isFromAsaci(): bool
     {
         return $this->asaci_id !== null;

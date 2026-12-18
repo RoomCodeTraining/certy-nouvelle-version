@@ -72,6 +72,7 @@ class AsaciContracts
             ?? new Contract(['reference' => Contract::generateUniqueReference()]);
         $contract->forceFill([
             'asaci_id' => $asaciId,
+            'issued_on_asaci_platform' => true,
             'policy_number' => (string) $data['policyNumber'],
             'organization_id' => $request->organization_id,
             'created_by_id' => $request->created_by_id,
@@ -147,6 +148,7 @@ class AsaciContracts
             ...$parent->only(['organization_id', 'vehicle_id', 'company_id', 'contract_type']),
             'asaci_id' => $parent->asaci_id,
             'asaci_endorsement_id' => $endorsementId,
+            'issued_on_asaci_platform' => true,
             'policy_number' => (string) ($data['policyNumber'] ?? $parent->policy_number),
             'client_id' => $clientId,
             'created_by_id' => $request->created_by_id,
