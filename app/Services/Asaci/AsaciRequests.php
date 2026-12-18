@@ -2,6 +2,7 @@
 
 namespace App\Services\Asaci;
 
+use App\Models\AsaciPayment;
 use App\Models\AsaciRequest;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -70,6 +71,19 @@ class AsaciRequests
 
             $payment = $request->isEndorsement() ? $this->endorsements->paymentLink($request) : $this->newBusiness->paymentLink($request);
             $request->update(['asaci' => [...(array) $request->asaci, 'payment' => $payment], 'amount' => $payment['amount'], 'status' => AsaciRequest::STATUS_PAYMENT]);
+
+            // Un lien encore ouvert est repris ; un lien annulé ou payé garde son historique, même si ASAPay le redonne.
+            $open = AsaciPayment::query()->where('asaci_request_id', $request->id)->where('link', $payment['link'])
+                ->whereIn('status', [AsaciPayment::STATUS_PENDING, AsaciPayment::STATUS_FAILED])->first();
+            ($open ?? new AsaciPayment(['asaci_request_id' => $request->id, 'link' => $payment['link']]))->fill([
+                'created_by_id' => $request->created_by_id,
+                'status' => AsaciPayment::STATUS_PENDING,
+                'asaci_status' => null,
+                'reference' => $payment['reference'],
+                'amount' => $payment['amount'],
+                'due_at' => $payment['due_at'],
+                'closed_at' => null,
+            ])->save();
         });
     }
 
@@ -85,8 +99,13 @@ class AsaciRequests
                 || ($request->isEndorsement() ? $this->endorsements->isPaid($request) : $this->newBusiness->isPaid($request));
 
             if ($paid) {
+                $this->currentPayment($request)?->update(['status' => AsaciPayment::STATUS_PAID, 'paid_at' => now(), 'closed_at' => now()]);
                 $this->issue($request);
+
+                return;
             }
+
+            $this->recordFailure($request);
         });
     }
 
@@ -105,6 +124,7 @@ class AsaciRequests
             }
 
             $client->forCompany($request->company)->cancelPaymentLinks($request->isEndorsement() ? AsaciEndorsements::contractId($request) : AsaciNewBusiness::contractId($request));
+            $this->currentPayment($request)?->update(['status' => AsaciPayment::STATUS_CANCELLED, 'closed_at' => now()]);
             $request->update(['asaci' => collect($request->asaci)->except('payment')->all(), 'status' => AsaciRequest::STATUS_QUOTED]);
         });
     }
@@ -115,6 +135,47 @@ class AsaciRequests
     public function abandon(AsaciRequest $request): AsaciRequest
     {
         return $this->locked($request, [AsaciRequest::STATUS_DRAFT, AsaciRequest::STATUS_QUOTED], fn (AsaciRequest $request) => $request->update(['status' => AsaciRequest::STATUS_CANCELLED]));
+    }
+
+    /**
+     * Lien de paiement en cours de la demande, tel qu'enregistré à sa génération.
+     */
+    private function currentPayment(AsaciRequest $request): ?AsaciPayment
+    {
+        $link = $request->asaci['payment']['link'] ?? null;
+
+        return $link === null ? null : AsaciPayment::query()
+            ->where('asaci_request_id', $request->id)
+            ->where('link', $link)
+            ->whereIn('status', [AsaciPayment::STATUS_PENDING, AsaciPayment::STATUS_FAILED])
+            ->latest('id')
+            ->first();
+    }
+
+    /**
+     * Paiement non reçu : si ASAPay le dit échoué ou expiré, il est marqué comme tel. Le lien reste sur la demande ;
+     * le gestionnaire l'annule pour en générer un nouveau. Une plateforme injoignable ne change rien.
+     */
+    private function recordFailure(AsaciRequest $request): void
+    {
+        $payment = $this->currentPayment($request);
+
+        if ($request->status !== AsaciRequest::STATUS_PAYMENT || $payment === null) {
+            return;
+        }
+
+        try {
+            $known = collect($request->isEndorsement() ? $this->endorsements->payments($request) : $this->newBusiness->payments($request))
+                ->first(fn (array $item): bool => ($item['paymentLink'] ?? null) === $payment->link);
+        } catch (AsaciException) {
+            return;
+        }
+
+        $status = strtoupper((string) ($known['status'] ?? ''));
+
+        if (in_array($status, AsaciPayment::ASACI_FAILURES, true) && $payment->status !== AsaciPayment::STATUS_FAILED) {
+            $payment->update(['status' => AsaciPayment::STATUS_FAILED, 'asaci_status' => $status, 'closed_at' => now()]);
+        }
     }
 
     /**

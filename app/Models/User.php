@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -75,6 +76,26 @@ class User extends Authenticatable
     public function canViewProduction(): bool
     {
         return $this->isRoot() || $this->isOfficeAdmin();
+    }
+
+    /**
+     * Producteurs dont l'utilisateur voit le travail (production, encaissements, commissions) : tout le cabinet
+     * pour l'administrateur du cabinet, son bureau pour l'administrateur représentation, lui seul sinon.
+     * Null pour l'administrateur du cabinet : aucune restriction.
+     *
+     * @return Builder<User>|null
+     */
+    public function visibleProducers(): ?Builder
+    {
+        if ($this->isRoot()) {
+            return null;
+        }
+
+        $office = strtolower(trim((string) $this->office_code));
+
+        return $this->isOfficeAdmin() && $office !== ''
+            ? self::query()->whereRaw('LOWER(TRIM(office_code)) = ?', [$office])
+            : self::query()->whereKey($this->id);
     }
 
     /**

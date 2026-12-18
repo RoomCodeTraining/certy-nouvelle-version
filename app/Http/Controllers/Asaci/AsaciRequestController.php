@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Asaci;
 
 use App\Http\Controllers\Controller;
+use App\Models\AsaciPayment;
 use App\Models\AsaciRequest;
 use App\Services\Asaci\AsaciClient;
 use App\Services\Asaci\AsaciException;
@@ -52,6 +53,12 @@ class AsaciRequestController extends Controller
                 'details' => collect($asaciRequest->details)->except('card_path')->all(),
                 'quotation' => $asaciRequest->quotation,
                 'payment' => $asaciRequest->asaci['payment'] ?? null,
+                // ASAPay a signalé le lien en cours comme échoué ou expiré : il faut en générer un nouveau.
+                'payment_failed' => $asaciRequest->status === AsaciRequest::STATUS_PAYMENT && AsaciPayment::query()
+                    ->where('asaci_request_id', $asaciRequest->id)
+                    ->where('link', $asaciRequest->asaci['payment']['link'] ?? '')
+                    ->where('status', AsaciPayment::STATUS_FAILED)
+                    ->exists(),
                 'warning' => $asaciRequest->asaci['category_warning'] ?? null,
                 'parent' => $asaciRequest->parentContract?->only(['id', 'reference', 'policy_number']),
                 'contract' => $asaciRequest->contract?->only(['id', 'reference', 'policy_number']),

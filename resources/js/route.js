@@ -60,6 +60,7 @@ export function route(name, ...params) {
         'contracts.gateway.payment': (id) => `/contracts/${id}/gateway/payment`,
         'contracts.destroy': (id) => `/contracts/${id}`,
         'reports.production.index': () => '/reports/production',
+        'payments.index': () => '/encaissements',
         'reports.production.export': () => '/reports/production/export',
         'digital.attestations': () => '/digital/attestations',
         'digital.attestations-externes': () => '/digital/attestations-externes',

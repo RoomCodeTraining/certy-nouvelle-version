@@ -100,6 +100,18 @@ class AsaciEndorsements
     }
 
     /**
+     * Paiements ASAPay de l'avenant, tels que la plateforme les connaît.
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws AsaciException
+     */
+    public function payments(AsaciRequest $request): array
+    {
+        return $this->client->forCompany($request->company)->endorsementPayments(self::endorsementId($request));
+    }
+
+    /**
      * @throws AsaciException
      */
     public function isPaid(AsaciRequest $request): bool

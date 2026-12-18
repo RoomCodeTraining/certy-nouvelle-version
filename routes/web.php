@@ -15,6 +15,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalController;
 use App\Http\Controllers\RedirectController;
 use App\Http\Controllers\Reports\ProductionController;
+use App\Http\Controllers\Finance\PaymentController;
 use App\Http\Controllers\Settings\AsaciConnectionController;
 use App\Http\Controllers\Settings\CertyIaSettingsController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -124,6 +125,9 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
         Route::get('/bordereaux/{bordereau}/pdf', [BordereauController::class, 'pdf'])->name('bordereaux.pdf');
         Route::get('/bordereaux/{bordereau}/excel', [BordereauController::class, 'excel'])->name('bordereaux.excel');
     });
+
+    // Encaissements : chacun les siens, son bureau pour l'administrateur représentation, tout pour le root
+    Route::get('/encaissements', [PaymentController::class, 'index'])->name('payments.index');
 
     // Rapport de production : tout le cabinet pour le root, son bureau pour l'administrateur représentation
     Route::get('/reports/production', [ProductionController::class, 'index'])->name('reports.production.index');
