@@ -141,7 +141,7 @@ class AsaciJourneyTest extends TestCase
             'usage_id' => 'U',
             'vehicle_type_id' => 'T',
             'gender_id' => 'G',
-            'vehicle_category_id' => 'CAT-01',
+            'vehicle_category_id' => 'CAT-05',
             'circulation_city_id' => 'CITY-1',
             'energy_id' => 'E',
             'engine_displacement_cc' => 125,
@@ -415,7 +415,7 @@ class AsaciJourneyTest extends TestCase
             && $http['simulation']['commercialDiscountRate'] == 5
             && $http['simulation']['vehicles'] === [[
                 'reference' => 'AB123CD01', 'categoryCode' => '01', 'usageCode' => 'UV01', 'brand' => 'Toyota', 'model' => 'Yaris', 'energy' => 'SEES',
-                'horsepower' => 7, 'numberOfSeats' => 5, 'firstRegistrationDate' => '2019-05-01', 'formulaCode' => 'TIERS_COMPLET',
+                'horsepower' => 7, 'engineDisplacementCc' => 125, 'numberOfSeats' => 5, 'firstRegistrationDate' => '2019-05-01', 'formulaCode' => 'TIERS_COMPLET',
                 'withDamageGuarantee' => true, 'damageGuarantees' => ['DMG_GLASS'], 'iptGuarantees' => ['IPT_1'],
             ]]);
 
@@ -463,6 +463,25 @@ class AsaciJourneyTest extends TestCase
         $reference = AsaciRequest::sole()->reference;
         $this->delete('/contracts/create/vehicle/VEH-1')->assertSessionHasErrors(['vehicle_delete' => "Ce véhicule est utilisé par la demande {$reference} : abandonnez-la d’abord."]);
         $this->assertSame(2, $deleted());
+    }
+
+    public function test_a_two_wheeler_is_created_with_its_engine_displacement(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $manual = ['company_id' => $this->company->id, 'registration_number' => 'AB 123 CD 01', 'brand_id' => 'B', 'model_id' => 'M', 'energy_id' => 'E', 'usage_id' => 'U',
+            'vehicle_type_id' => 'T', 'gender_id' => 'G', 'vehicle_category_id' => 'CAT-05', 'circulation_city_id' => 'C', 'number_of_seats' => 2, 'payload_tons' => 0,
+            'first_registration_date' => '2019-05-01', 'new_value' => 1500000];
+        $created = fn (): bool => Http::recorded(fn (HttpRequest $http): bool => $http->method() === 'POST' && str_ends_with($http->url(), '/vehicles'))->isNotEmpty();
+
+        // Catégorie 05 (deux-roues) : la cylindrée est obligatoire.
+        $this->post('/contracts/create/vehicle', $manual)->assertSessionHasErrors(['engine_displacement_cc' => 'Indiquez la cylindrée du deux-roues.']);
+        $this->assertFalse($created());
+
+        $this->post('/contracts/create/vehicle', [...$manual, 'engine_displacement_cc' => 125])->assertSessionHasNoErrors();
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'POST' && str_ends_with($http->url(), '/vehicles') && $http['engineDisplacementCc'] === 125);
+
+        // Une autre catégorie ne la demande pas.
+        $this->post('/contracts/create/vehicle', [...$manual, 'vehicle_category_id' => 'CAT-01'])->assertSessionHasNoErrors();
     }
 
     public function test_main_administrator_withdraws_commissions_from_the_wallet(): void
@@ -796,7 +815,7 @@ class AsaciJourneyTest extends TestCase
                     ['usageCode' => 'UV01', 'typeCode' => 'TV09', 'genderCode' => 'GV04', 'categoryCode' => '01', 'personType' => 'PHYSIQUE'],
                     ['usageCode' => 'UV01', 'typeCode' => 'TV09', 'genderCode' => 'GV04', 'categoryCode' => '12', 'personType' => 'MORALE'],
                 ]),
-                $path === '/vehicles/categories' => Http::response([['id' => 'CAT-01', 'categoryCode' => '01', 'categoryLabel' => 'Tourisme'], ['id' => 'CAT-12', 'categoryCode' => '12', 'categoryLabel' => 'Professionnel']]),
+                $path === '/vehicles/categories' => Http::response([['id' => 'CAT-01', 'categoryCode' => '01', 'categoryLabel' => 'Tourisme'], ['id' => 'CAT-05', 'categoryCode' => '05', 'categoryLabel' => 'Deux-roues'], ['id' => 'CAT-12', 'categoryCode' => '12', 'categoryLabel' => 'Professionnel']]),
                 in_array($path, ['/vehicles/brands', '/vehicles/models', '/vehicles/energies', '/vehicles/usages', '/vehicles/types', '/vehicles/genders', '/vehicles/circulation-cities'], true) => Http::response([]),
                 $path === '/vehicles' && $method === 'POST' => Http::response($vehicle()),
                 str_starts_with($path, '/vehicles/registration-number/') && ($this->platform['unknown_vehicle'] ?? false) => Http::response(['detail' => 'Vehicle not found'], 404),

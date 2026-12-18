@@ -123,7 +123,12 @@ const models = computed(() =>
     (props.references?.models ?? []).filter((model) => model.brand_id === manual.brand_id),
 );
 
-watch(category, (value) => (manual.vehicle_category_id = value?.id ?? ''));
+const isTwoWheeler = computed(() => category.value?.code === '05');
+watch(category, (value) => {
+    manual.vehicle_category_id = value?.id ?? '';
+    // La cylindrée ne vaut que pour un deux-roues (catégorie 05) : elle y est obligatoire.
+    if (!isTwoWheeler.value) manual.engine_displacement_cc = '';
+});
 
 function setBrand() {
     manual.model_id = '';
@@ -279,8 +284,8 @@ async function destroyVehicle() {
                         <FormField label="Puissance fiscale (CV)" :error="manual.errors.horsepower">
                             <input v-model="manual.horsepower" type="number" min="1" max="99" :class="inputClass" />
                         </FormField>
-                        <FormField label="Cylindrée (cm³)" required :error="manual.errors.engine_displacement_cc">
-                            <input v-model="manual.engine_displacement_cc" type="number" min="1" max="100000" :class="inputClass" />
+                        <FormField v-if="isTwoWheeler" label="Cylindrée (cm³)" required hint="Obligatoire pour un deux-roues." :error="manual.errors.engine_displacement_cc">
+                            <input v-model="manual.engine_displacement_cc" type="number" min="1" max="10000" :class="inputClass" />
                         </FormField>
                         <FormField label="1re mise en circulation" required :error="manual.errors.first_registration_date">
                             <input v-model="manual.first_registration_date" type="date" :max="today()" :class="inputClass" />
