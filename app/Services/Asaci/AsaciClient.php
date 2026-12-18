@@ -369,6 +369,19 @@ class AsaciClient
     }
 
     /**
+     * Commissions du courtier : prime nette de base, taux, commission, taxe et net, avec leur statut
+     * (CALCULATED, INTEGRATED, PAID).
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws AsaciException
+     */
+    public function commissions(): array
+    {
+        return $this->all('/api/v1/provider/commissions');
+    }
+
+    /**
      * Propositions (contrats DRAFT) du compte.
      *
      * @return list<array<string, mixed>>

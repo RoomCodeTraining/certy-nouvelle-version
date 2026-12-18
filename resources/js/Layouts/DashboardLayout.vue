@@ -151,6 +151,7 @@ const productionOpen = ref(false);
 const financeOpen = ref(false);
 const financeItems = [
     { href: "/encaissements", label: "Encaissements", icon: "wallet" },
+    { href: "/commissions", label: "Mes commissions", icon: "percent" },
 ];
 function isFinanceMenuActive() {
     return financeItems.some((item) => page.url.startsWith(item.href));

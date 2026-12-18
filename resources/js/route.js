@@ -61,6 +61,7 @@ export function route(name, ...params) {
         'contracts.destroy': (id) => `/contracts/${id}`,
         'reports.production.index': () => '/reports/production',
         'payments.index': () => '/encaissements',
+        'commissions.index': () => '/commissions',
         'reports.production.export': () => '/reports/production/export',
         'digital.attestations': () => '/digital/attestations',
         'digital.attestations-externes': () => '/digital/attestations-externes',
