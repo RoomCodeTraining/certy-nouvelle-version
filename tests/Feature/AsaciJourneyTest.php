@@ -174,6 +174,22 @@ class AsaciJourneyTest extends TestCase
         $this->post('/contracts', [...$this->newBusiness(), 'next' => 'autre'])->assertSessionHasErrors('next');
     }
 
+    public function test_unknown_registration_sends_to_manual_entry_but_an_outage_does_not(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+
+        $this->platform['unknown_vehicle'] = true;
+        $this->post('/contracts/create/vehicle/find', ['registration' => 'ZZ 404 ZZ 01', 'company_id' => $this->company->id])
+            ->assertSessionHasErrors(['vehicle_unknown' => 'Ce véhicule n’existe pas encore sur la plateforme ASACI : créez-le en remplissant le formulaire.'])
+            ->assertSessionDoesntHaveErrors('registration');
+
+        // Une panne n'est pas un véhicule inconnu : elle reste sous le champ, sans basculer vers la saisie.
+        $this->platform = [...$this->platform, 'unknown_vehicle' => false, 'vehicle_outage' => true];
+        $this->post('/contracts/create/vehicle/find', ['registration' => 'AB 123 CD 01', 'company_id' => $this->company->id])
+            ->assertSessionHasErrors('registration')
+            ->assertSessionDoesntHaveErrors('vehicle_unknown');
+    }
+
     public function test_company_vehicle_moves_to_category_12_before_the_proposal(): void
     {
         $this->actingAs($this->user)->get('/contracts/create');
@@ -576,6 +592,8 @@ class AsaciJourneyTest extends TestCase
                 $path === '/vehicles/categories' => Http::response([['id' => 'CAT-01', 'categoryCode' => '01', 'categoryLabel' => 'Tourisme'], ['id' => 'CAT-12', 'categoryCode' => '12', 'categoryLabel' => 'Professionnel']]),
                 in_array($path, ['/vehicles/brands', '/vehicles/models', '/vehicles/energies', '/vehicles/usages', '/vehicles/types', '/vehicles/genders', '/vehicles/circulation-cities'], true) => Http::response([]),
                 $path === '/vehicles' && $method === 'POST' => Http::response($vehicle()),
+                str_starts_with($path, '/vehicles/registration-number/') && ($this->platform['unknown_vehicle'] ?? false) => Http::response(['detail' => 'Vehicle not found'], 404),
+                str_starts_with($path, '/vehicles/registration-number/') && ($this->platform['vehicle_outage'] ?? false) => Http::response('', 503),
                 str_starts_with($path, '/vehicles/') => Http::response($vehicle()),
                 $path === '/subscribers' => Http::response(['id' => 'SUB-1']),
                 $path === '/contracts/proposals' => Http::response([]),
