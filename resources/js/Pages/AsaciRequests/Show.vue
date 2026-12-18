@@ -43,12 +43,20 @@ const summary = computed(() => {
 
 const lines = computed(() => quotationLines(quotation.value));
 
-/* Garanties : ce qui est enregistré sur la proposition. Simulation : essais calculés sans rien enregistrer. */
-const coverTab = ref('cover');
+/* Simulation (par défaut) : essais calculés sans rien enregistrer. Garanties : choix enregistré et taux. */
+const coverTab = ref(new URLSearchParams(usePage().url.split('?')[1] ?? '').get('tab') === 'cover' ? 'cover' : 'simulation');
 const coverTabs = [
-    { value: 'cover', label: 'Garanties', icon: 'shieldCheck', description: 'Enregistrées sur la proposition' },
     { value: 'simulation', label: 'Simulation', icon: 'sliders', description: 'Comparer sans rien enregistrer' },
+    { value: 'cover', label: 'Garanties et taux', icon: 'shieldCheck', description: 'Choix enregistré, réduction, BNS' },
 ];
+// Essai de simulation affiché mais pas appliqué : la prime validée resterait celle de la proposition.
+const simulationPending = ref(false);
+
+/* Parcours d'une nouvelle affaire, du calcul de la prime au contrat émis. */
+const journey = ['Prime calculée', 'Choisir les garanties', 'Valider : lien de paiement', 'Paiement du client', 'Contrat émis'];
+const journeyStep = computed(() => ({ draft: 0, quoted: 1, payment: 3, issuing: 4, issued: 5 })[props.request.status] ?? 0);
+const validation = ref(null);
+const goToValidation = () => validation.value?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 // Le formulaire repart des garanties enregistrées après chaque application.
 const coverKey = computed(() => JSON.stringify(props.request.details.cover ?? null));
 
@@ -101,6 +109,36 @@ onUnmounted(() => clearInterval(timer));
                 </template>
             </PageHeader>
         </template>
+
+        <!-- Parcours -->
+        <nav v-if="!isEndorsement && request.status !== 'cancelled'" :class="[cardClass, 'mb-5 !py-4']" aria-label="Étapes de la nouvelle affaire">
+            <ol class="flex items-center gap-2">
+                <li v-for="(label, index) in journey" :key="label" class="flex min-w-0 flex-1 items-center gap-2 last:flex-none">
+                    <span class="flex min-w-0 items-center gap-2.5" :aria-current="index === journeyStep ? 'step' : undefined">
+                        <span
+                            class="grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold"
+                            :class="
+                                index < journeyStep
+                                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20'
+                                    : index === journeyStep
+                                      ? 'bg-slate-900 text-white'
+                                      : 'bg-white text-slate-400 ring-1 ring-slate-200'
+                            "
+                        >
+                            <template v-if="index < journeyStep">✓</template>
+                            <template v-else>{{ index + 1 }}</template>
+                        </span>
+                        <span
+                            class="truncate text-sm"
+                            :class="[index === journeyStep ? 'font-semibold text-slate-900' : index < journeyStep ? 'text-slate-700' : 'text-slate-400', index === journeyStep ? 'block' : 'hidden lg:block']"
+                        >
+                            {{ label }}
+                        </span>
+                    </span>
+                    <span v-if="index < journey.length - 1" class="h-px min-w-3 flex-1" :class="index < journeyStep ? 'bg-emerald-600' : 'bg-slate-200'" aria-hidden="true" />
+                </li>
+            </ol>
+        </nav>
 
         <div class="grid items-start gap-5 lg:grid-cols-3">
             <div class="space-y-5 lg:col-span-2">
@@ -159,9 +197,17 @@ onUnmounted(() => clearInterval(timer));
                         </section>
                         <div v-else-if="options" class="space-y-4">
                             <IconTabs v-model="coverTab" label="Garanties de la proposition" :tabs="coverTabs" />
-                            <CoverForm v-show="coverTab === 'cover'" :key="coverKey" :request-id="request.id" :options="options" :cover="request.details.cover" />
                             <!-- Reste monté : les essais gardés survivent au changement d'onglet et à l'application. -->
-                            <CoverSimulator v-show="coverTab === 'simulation'" :request-id="request.id" :options="options" :cover="request.details.cover" :current-total="request.amount" />
+                            <CoverSimulator
+                                v-show="coverTab === 'simulation'"
+                                :request-id="request.id"
+                                :options="options"
+                                :cover="request.details.cover"
+                                :current-total="request.amount"
+                                @pending="simulationPending = $event"
+                                @validate="goToValidation"
+                            />
+                            <CoverForm v-show="coverTab === 'cover'" :key="coverKey" :request-id="request.id" :options="options" :cover="request.details.cover" />
                         </div>
                     </Deferred>
                 </template>
@@ -186,7 +232,7 @@ onUnmounted(() => clearInterval(timer));
                 </section>
             </div>
 
-            <aside :class="cardClass">
+            <aside ref="validation" :class="[cardClass, 'lg:sticky lg:top-20']">
                 <template v-if="quotation">
                     <h2 class="text-sm font-semibold text-slate-900">Prime</h2>
                     <p v-if="quotation.formula_label" class="mt-0.5 text-sm text-slate-500">{{ quotation.formula_label }}</p>
@@ -200,8 +246,15 @@ onUnmounted(() => clearInterval(timer));
                         <span class="text-sm font-medium text-slate-700">{{ quotation.refund ? 'Ristourne au client' : 'À payer' }}</span>
                         <span class="text-lg font-semibold tabular-nums text-slate-900">{{ money(quotation.refund || request.amount) }}</span>
                     </div>
+                    <div v-if="request.status === 'quoted' && !isEndorsement" class="mt-4 space-y-1">
+                        <p class="text-sm font-semibold text-slate-900">Valider la prime</p>
+                        <p v-if="simulationPending" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                            La simulation affichée n’est pas appliquée : appliquez-la d’abord si c’est le choix du client.
+                        </p>
+                        <p v-else class="text-xs text-slate-500">C’est la prime ci-dessus qui sera proposée au client. Valider génère le lien de paiement à lui transmettre.</p>
+                    </div>
                     <button v-if="request.status === 'quoted'" type="button" :class="[primaryButton, 'mt-4 w-full']" :disabled="!!busy" @click="act('accept')">
-                        {{ busy === 'accept' ? 'En cours…' : request.amount > 0 ? 'Générer le lien de paiement' : 'Émettre l’avenant' }}
+                        {{ busy === 'accept' ? 'En cours…' : request.amount > 0 ? (isEndorsement ? 'Générer le lien de paiement' : 'Valider et générer le lien de paiement') : 'Émettre l’avenant' }}
                     </button>
                 </template>
                 <template v-else>

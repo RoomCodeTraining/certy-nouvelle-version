@@ -154,7 +154,7 @@ function submit() {
 
             <div class="flex justify-end">
                 <button type="submit" :class="[primaryButton, 'w-full sm:w-auto']" :disabled="form.processing">
-                    {{ form.processing ? 'Calcul en cours…' : 'Calculer la prime' }}
+                    {{ form.processing ? 'Calcul de la prime…' : 'Continuer vers la simulation' }}
                 </button>
             </div>
         </form>
