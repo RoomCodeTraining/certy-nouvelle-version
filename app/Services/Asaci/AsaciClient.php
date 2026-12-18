@@ -8,7 +8,6 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -226,23 +225,6 @@ class AsaciClient
     public function vehicleByRegistration(string $registration): array
     {
         return $this->get('/api/v1/provider/vehicles/registration-number/'.rawurlencode($registration));
-    }
-
-    /**
-     * Lecture de la carte grise par la plateforme ASACI (OCR) : le véhicule est retrouvé ou créé.
-     *
-     * @return array<string, mixed>
-     *
-     * @throws AsaciException
-     */
-    public function scanRegistrationCard(UploadedFile $front, ?UploadedFile $back = null): array
-    {
-        return $this->send('/api/v1/provider/vehicles/registration-card', function (PendingRequest $request, string $path) use ($front, $back): Response {
-            $request = $request->timeout(90)->attach('file', (string) file_get_contents($front->getRealPath()), $front->getClientOriginalName() ?: 'recto');
-
-            // post() est nécessaire : c'est lui qui joint les fichiers au corps multipart.
-            return ($back ? $request->attach('backFile', (string) file_get_contents($back->getRealPath()), $back->getClientOriginalName() ?: 'verso') : $request)->post($path);
-        });
     }
 
     /**
