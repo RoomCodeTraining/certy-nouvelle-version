@@ -498,6 +498,37 @@ class AsaciClient
     }
 
     /**
+     * Devis PDF officiel de la plateforme pour une simulation (client, période, réduction, véhicules et couverture).
+     *
+     * @param  array<string, mixed>  $proposal
+     *
+     * @throws AsaciException
+     */
+    public function proposalPdf(array $proposal): string
+    {
+        $path = '/api/v1/provider/pricing/proposal/pdf';
+
+        try {
+            // Calcul seul, rien n'est créé : il peut être retenté comme une lecture.
+            $response = $this->retriedOnce(fn (): Response => $this->request()->timeout(60)
+                ->withHeaders(['Accept' => 'application/pdf, application/json'])
+                ->post($path, $proposal));
+
+            if ($response->clientError() && ! in_array($response->status(), [401, 403], true)) {
+                throw self::refusal($response);
+            }
+
+            $pdf = $response->throw()->body();
+        } catch (AsaciException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            throw $this->failure("POST {$path}", $exception);
+        }
+
+        return str_starts_with($pdf, '%PDF') ? $pdf : throw AsaciException::unavailable();
+    }
+
+    /**
      * Génère le lien de paiement ASAPay de la proposition.
      *
      * @return array<mixed>

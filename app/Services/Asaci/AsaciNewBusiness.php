@@ -3,6 +3,7 @@
 namespace App\Services\Asaci;
 
 use App\Models\AsaciRequest;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -181,6 +182,61 @@ class AsaciNewBusiness
         $total = $simulation['total'] ?? data_get($simulation, 'data.total') ?? $breakdown['total'] ?? null;
 
         return self::quotation([...$breakdown, ...($total === null ? [] : ['total' => $total])], (string) ($request->asaci['proposal_number'] ?? $contractId));
+    }
+
+    /**
+     * Devis PDF de la plateforme ASACI, établi pour le client avec le véhicule, la période, la réduction commerciale
+     * et la couverture enregistrées sur la demande.
+     *
+     * @throws AsaciException
+     */
+    public function proposalPdf(AsaciRequest $request): string
+    {
+        $client = $this->client->forCompany($request->company);
+        $details = (array) $request->details;
+        $vehicle = $client->vehicle((string) $details['vehicle']['asaci_id']);
+        $cover = (array) ($details['cover'] ?? []);
+        $damage = array_values((array) ($cover['damage'] ?? []));
+        $start = CarbonImmutable::parse((string) $details['effective_date']);
+        $insured = (array) ($details['insured'] ?? []);
+
+        return $client->proposalPdf([
+            'clientName' => $request->client?->full_name ?? trim(($insured['last_name'] ?? '').' '.($insured['first_name'] ?? '')),
+            'simulation' => array_filter([
+                'startsAt' => $start->format('Y-m-d').'T00:00:00',
+                'endsAt' => self::expiryDate($start, (int) $details['duration_months'])->format('Y-m-d').'T23:59:59',
+                'commercialDiscountRate' => (float) ($cover['discount_rate'] ?? 0) ?: null,
+                'vehicles' => [array_filter([
+                    'reference' => $vehicle['registrationNumber'] ?? $details['vehicle']['registration'] ?? null,
+                    'categoryCode' => $vehicle['vehicleCategory']['categoryCode'] ?? $details['vehicle']['category_code'] ?? null,
+                    'usageCode' => $vehicle['usage']['usageCode'] ?? null,
+                    'brand' => $vehicle['brand']['brandLabel'] ?? $vehicle['brandText'] ?? null,
+                    'model' => $vehicle['model']['modelLabel'] ?? $vehicle['modelText'] ?? null,
+                    'energy' => $vehicle['energy']['energyCode'] ?? null,
+                    'horsepower' => $vehicle['horsepower'] ?? null,
+                    'engineDisplacementCc' => $vehicle['engineDisplacementCc'] ?? null,
+                    'payloadTons' => $vehicle['payloadTons'] ?? null,
+                    'numberOfSeats' => $vehicle['numberOfSeats'] ?? null,
+                    'firstRegistrationDate' => isset($vehicle['firstRegistrationDate']) ? substr((string) $vehicle['firstRegistrationDate'], 0, 10) : null,
+                    'newValue' => $vehicle['newValue'] ?? null,
+                    'marketValue' => $vehicle['marketValue'] ?? null,
+                    'formulaCode' => $cover['formula'] ?? null,
+                    'withDamageGuarantee' => $damage !== [] ? true : null,
+                    'damageGuarantees' => $damage,
+                    'iptGuarantees' => array_values(array_filter([$cover['ipt'] ?? null])),
+                    'icGuarantees' => array_values(array_filter([$cover['ic'] ?? null])),
+                    'assistanceCodes' => array_values(array_filter([$cover['assistance'] ?? null])),
+                ], fn (mixed $value): bool => filled($value))],
+            ], fn (mixed $value): bool => filled($value)),
+        ]);
+    }
+
+    /** Veille de la date anniversaire ; dernier jour du mois quand ce jour n'existe pas (31 janvier + 1 mois). */
+    public static function expiryDate(CarbonImmutable $start, int $months): CarbonImmutable
+    {
+        $anniversary = $start->addMonthsNoOverflow($months);
+
+        return $anniversary->day < $start->day ? $anniversary : $anniversary->subDay();
     }
 
     /**
