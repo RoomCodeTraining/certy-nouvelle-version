@@ -11,6 +11,20 @@ export function money(amount) {
     return amount == null ? '—' : `${Number(amount).toLocaleString('fr-FR')} FCFA`;
 }
 
+/** Lignes de la prime à afficher : garanties, puis frais et taxes non nuls. */
+export function quotationLines(quotation) {
+    if (!quotation?.guarantees) return [];
+    return [
+        ...quotation.guarantees.map((item) => [item.label, item.amount]),
+        ['Accessoires', quotation.accessory],
+        ['Accessoire courtier', quotation.broker_accessory],
+        ['Taxes', quotation.taxes],
+        ['FGA', quotation.fga],
+        ['Carte brune CEDEAO', quotation.cedeao],
+        ['Certificat CIMA', quotation.cima],
+    ].filter(([, amount]) => amount);
+}
+
 /** Date du jour (AAAA-MM-JJ) à l'heure locale. */
 export function today() {
     const now = new Date();

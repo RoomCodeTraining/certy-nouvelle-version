@@ -38,6 +38,7 @@ export function route(name, ...params) {
         'asaci-requests.show': (id) => `/asaci-requests/${id}`,
         'asaci-requests.quote': (id) => `/asaci-requests/${id}/quote`,
         'asaci-requests.cover': (id) => `/asaci-requests/${id}/cover`,
+        'asaci-requests.simulate': (id) => `/asaci-requests/${id}/simulate`,
         'asaci-requests.accept': (id) => `/asaci-requests/${id}/accept`,
         'asaci-requests.check': (id) => `/asaci-requests/${id}/check`,
         'asaci-requests.cancel-payment': (id) => `/asaci-requests/${id}/cancel-payment`,

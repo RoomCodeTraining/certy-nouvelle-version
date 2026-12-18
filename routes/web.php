@@ -85,6 +85,7 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::get('/asaci-requests/{asaciRequest}', [AsaciRequestController::class, 'show'])->name('asaci-requests.show');
     Route::post('/asaci-requests/{asaciRequest}/quote', [AsaciRequestController::class, 'quote'])->name('asaci-requests.quote');
     Route::put('/asaci-requests/{asaciRequest}/cover', [AsaciRequestController::class, 'cover'])->name('asaci-requests.cover');
+    Route::post('/asaci-requests/{asaciRequest}/simulate', [AsaciRequestController::class, 'simulate'])->middleware('throttle:60,1')->name('asaci-requests.simulate');
     Route::post('/asaci-requests/{asaciRequest}/accept', [AsaciRequestController::class, 'accept'])->name('asaci-requests.accept');
     Route::post('/asaci-requests/{asaciRequest}/check', [AsaciRequestController::class, 'check'])->name('asaci-requests.check');
     Route::post('/asaci-requests/{asaciRequest}/cancel-payment', [AsaciRequestController::class, 'cancelPayment'])->name('asaci-requests.cancel-payment');
