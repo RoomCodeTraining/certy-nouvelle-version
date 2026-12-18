@@ -50,6 +50,14 @@ class AsaciException extends RuntimeException
     }
 
     /**
+     * Accès refusé par l'API elle-même (403 hors pare-feu) : le compte connecté n'a pas le rôle requis.
+     */
+    public function isForbidden(): bool
+    {
+        return $this->response()?->status() === 403 && ! $this->isBlockedByFirewall();
+    }
+
+    /**
      * Refus métier (4xx) plutôt que défaillance technique : toute indisponibilité, même détaillée
      * (« Plateforme ASACI indisponible : la tarification n'a pas abouti… »), en est exclue.
      */

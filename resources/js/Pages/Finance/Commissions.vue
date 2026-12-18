@@ -1,13 +1,16 @@
 <script setup>
 import { computed } from 'vue';
-import { Head } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import DashboardLayout from '@/Layouts/DashboardLayout.vue';
 import PageHeader from '@/Components/PageHeader.vue';
 import Paginator from '@/Components/Paginator.vue';
 import { useListFilters } from '@/Composables/useListFilters';
 import { route } from '@/route';
 import { formatDate } from '@/utils/formatDate';
-import { inputClass, money } from '@/utils/asaci';
+import { inputClass, money, primaryButton } from '@/utils/asaci';
+
+// Le portefeuille est celui du cabinet : seul l'administrateur principal en retire les commissions.
+const canWithdraw = computed(() => !!usePage().props.auth?.user?.is_root);
 
 const props = defineProps({
     filters: { type: Object, required: true },
@@ -99,6 +102,7 @@ const query = computed(() => Object.fromEntries(Object.entries(filters).filter((
                     <option value="">Tous les producteurs</option>
                     <option v-for="producer in producers" :key="producer.value" :value="producer.value">{{ producer.label }}</option>
                 </select>
+                <Link v-if="canWithdraw" :href="route('commissions.wallet')" :class="[primaryButton, 'ml-auto']">Retirer les commissions</Link>
             </div>
 
             <p v-if="error" class="rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm text-red-700" role="alert">{{ error }}</p>

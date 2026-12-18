@@ -149,12 +149,17 @@ const productionOpen = ref(false);
 
 /* Finances : chacun voit les siens ; l'administrateur représentation son bureau, l'administrateur du cabinet tout. */
 const financeOpen = ref(false);
-const financeItems = [
+const financeItems = computed(() => [
     { href: "/encaissements", label: "Encaissements", icon: "wallet" },
-    { href: "/commissions", label: "Mes commissions", icon: "percent" },
-];
+    { href: "/commissions", label: "Mes commissions", icon: "percent", exact: true },
+    // Le portefeuille est celui du cabinet : seul l'administrateur principal en retire les commissions.
+    ...(isRoot.value ? [{ href: "/commissions/retraits", label: "Retrait de commissions", icon: "cash" }] : []),
+]);
+function isFinanceItemActive(item) {
+    return item.exact ? page.url.split("?")[0] === item.href : page.url.startsWith(item.href);
+}
 function isFinanceMenuActive() {
-    return financeItems.some((item) => page.url.startsWith(item.href));
+    return financeItems.value.some(isFinanceItemActive);
 }
 const digitalOpen = ref(false);
 const digitalItems = computed(() => {
@@ -577,7 +582,7 @@ const iconPaths = {
                                     :href="f.href"
                                     class="flex items-center gap-2 px-3 py-2 text-sm rounded-lg transition-colors"
                                     :class="
-                                        page.url.startsWith(f.href)
+                                        isFinanceItemActive(f)
                                             ? 'text-brand-primary bg-brand-primary/10 font-medium'
                                             : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                                     "
@@ -1204,7 +1209,7 @@ const iconPaths = {
                                     :href="f.href"
                                     class="flex items-center gap-2 px-3 py-2 text-sm rounded-lg"
                                     :class="
-                                        page.url.startsWith(f.href)
+                                        isFinanceItemActive(f)
                                             ? 'text-brand-primary bg-brand-primary/10 font-medium'
                                             : 'text-slate-600 hover:bg-slate-100'
                                     "
