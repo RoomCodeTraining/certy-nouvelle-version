@@ -106,6 +106,7 @@ const canManageAsaciConnection = computed(() => !!auth?.user?.can_manage_asaci_c
 const canManageUtilisateurs = computed(
     () => !!auth?.user?.can_manage_utilisateurs,
 );
+const canViewProduction = computed(() => !!auth?.user?.can_view_production);
 
 const certyIa = computed(() => page.props.certy_ia ?? null);
 
@@ -123,6 +124,13 @@ const navItems = computed(() => {
                 icon: "documentText",
             },
         );
+    }
+    if (canViewProduction.value) {
+        items.push({
+            href: "/reports/production",
+            label: "Rapport de production",
+            icon: "chart",
+        });
     }
     if (certyIa.value?.enabled) {
         items.push({

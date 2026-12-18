@@ -82,7 +82,7 @@ class DashboardController extends Controller
             'organization' => $organization,
             'recentContracts' => $recentContracts,
             'contractsExpiringSoon' => $contractsExpiringSoon,
-            'showProductionExportHint' => $user->isRoot(),
+            'showProductionExportHint' => $user->canViewProduction(),
         ]);
     }
 }
