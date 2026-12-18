@@ -184,6 +184,7 @@ function apply(value, key) {
                     <div>
                         <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Prime simulée</p>
                         <p class="text-2xl font-semibold tracking-tight tabular-nums text-slate-900">{{ money(result.total) }}</p>
+                        <p v-if="result.net != null" class="text-sm tabular-nums text-slate-600">dont prime nette <span class="font-semibold text-slate-900">{{ money(result.net) }}</span></p>
                         <p v-if="currentTotal != null" class="mt-0.5 text-sm" :class="gap(result.total) > 0 ? 'text-amber-700' : gap(result.total) < 0 ? 'text-emerald-700' : 'text-slate-500'">
                             {{ gapLabel(result.total) }}
                         </p>
@@ -200,9 +201,9 @@ function apply(value, key) {
                 <details v-if="lines.length" class="mt-3 text-sm">
                     <summary class="cursor-pointer text-slate-600 hover:text-slate-900">Détail de la prime</summary>
                     <dl class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                        <div v-for="[label, amount] in lines" :key="label" class="flex justify-between gap-4 px-4 py-2">
-                            <dt class="text-slate-600">{{ label }}</dt>
-                            <dd class="whitespace-nowrap tabular-nums text-slate-900">{{ money(amount) }}</dd>
+                        <div v-for="[label, amount, subtotal] in lines" :key="label" class="flex justify-between gap-4 px-4 py-2" :class="subtotal && 'bg-slate-50'">
+                            <dt :class="subtotal ? 'font-semibold text-slate-900' : 'text-slate-600'">{{ label }}</dt>
+                            <dd class="whitespace-nowrap tabular-nums" :class="subtotal ? 'font-semibold text-slate-900' : 'text-slate-900'">{{ money(amount) }}</dd>
                         </div>
                     </dl>
                 </details>

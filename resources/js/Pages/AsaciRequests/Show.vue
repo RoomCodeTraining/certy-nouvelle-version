@@ -241,14 +241,18 @@ onUnmounted(() => clearInterval(timer));
                     <h2 class="text-sm font-semibold text-slate-900">Prime</h2>
                     <p v-if="quotation.formula_label" class="mt-0.5 text-sm text-slate-500">{{ quotation.formula_label }}</p>
                     <dl v-if="lines.length" class="mt-4 space-y-2 text-sm">
-                        <div v-for="[label, amount] in lines" :key="label" class="flex justify-between gap-4">
-                            <dt class="text-slate-600">{{ label }}</dt>
-                            <dd class="tabular-nums text-slate-900">{{ money(amount) }}</dd>
+                        <div v-for="[label, amount, subtotal] in lines" :key="label" class="flex justify-between gap-4" :class="subtotal && '-mx-2 rounded-md bg-slate-50 px-2 py-1'">
+                            <dt :class="subtotal ? 'font-semibold text-slate-900' : 'text-slate-600'">{{ label }}</dt>
+                            <dd class="tabular-nums" :class="subtotal ? 'font-semibold text-slate-900' : 'text-slate-900'">{{ money(amount) }}</dd>
                         </div>
                     </dl>
                     <div class="mt-4 flex items-baseline justify-between gap-4 border-t border-slate-200 pt-4">
                         <span class="text-sm font-medium text-slate-700">{{ quotation.refund ? 'Ristourne au client' : 'À payer' }}</span>
                         <span class="text-lg font-semibold tabular-nums text-slate-900">{{ money(quotation.refund || request.amount) }}</span>
+                    </div>
+                    <div v-if="quotation.guarantees" class="mt-4">
+                        <a :href="route('asaci-requests.quote-pdf', request.id)" :class="[secondaryButton, 'w-full']">Télécharger le devis (PDF)</a>
+                        <p class="mt-1.5 text-center text-xs text-slate-500">À transmettre au client : garanties, prime nette et prime TTC.</p>
                     </div>
                     <div v-if="request.status === 'quoted' && !isEndorsement" class="mt-4 space-y-1">
                         <p class="text-sm font-semibold text-slate-900">Valider la prime</p>
