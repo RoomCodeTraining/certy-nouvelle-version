@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import FormField from '@/Components/Asaci/FormField.vue';
+import IconTabs from '@/Components/IconTabs.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
 import { route } from '@/route';
 import { inputClass, primaryButton, secondaryButton, today } from '@/utils/asaci';
@@ -17,8 +18,8 @@ const props = defineProps({
 });
 
 const TABS = [
-    { value: 'find', label: 'Immatriculation' },
-    { value: 'manual', label: 'Saisie manuelle' },
+    { value: 'find', label: 'Immatriculation', icon: 'search', description: 'Retrouver le véhicule sur ASACI' },
+    { value: 'manual', label: 'Saisie manuelle', icon: 'pencil', description: 'Véhicule inconnu de la plateforme' },
 ];
 const tab = ref('find');
 
@@ -148,20 +149,7 @@ const firstError = (form) => form.errors.company_id ?? null;
     </div>
 
     <div v-else class="space-y-4">
-        <div class="flex gap-5 border-b border-slate-200" role="tablist">
-            <button
-                v-for="item in TABS"
-                :key="item.value"
-                type="button"
-                role="tab"
-                :aria-selected="tab === item.value"
-                class="-mb-px border-b-2 pb-2 text-sm font-medium transition-colors"
-                :class="tab === item.value ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'"
-                @click="selectTab(item.value)"
-            >
-                {{ item.label }}
-            </button>
-        </div>
+        <IconTabs :model-value="tab" label="Identification du véhicule" :tabs="TABS" @update:model-value="selectTab" />
 
         <p v-if="!companyId" class="text-sm text-slate-500">Choisissez d’abord la compagnie.</p>
 
