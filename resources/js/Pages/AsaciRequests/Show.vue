@@ -9,7 +9,7 @@ import IconTabs from '@/Components/IconTabs.vue';
 import { useConfirm } from '@/Composables/useConfirm';
 import { route } from '@/route';
 import { formatDate } from '@/utils/formatDate';
-import { cardClass, money, primaryButton, quotationLines, requestStatusClass, secondaryButton } from '@/utils/asaci';
+import { cardClass, expiryDate, money, primaryButton, quotationLines, requestStatusClass, secondaryButton } from '@/utils/asaci';
 
 const props = defineProps({
     request: { type: Object, required: true },
@@ -36,6 +36,7 @@ const summary = computed(() => {
         ['Nouvel assuré', isEndorsement.value && details.insured ? [details.insured.last_name, details.insured.first_name].filter(Boolean).join(' ') : null],
         ['Date d’effet', formatDate(details.effective_date)],
         ['Durée', details.duration_months ? `${details.duration_months} mois` : null],
+        ['Date d’échéance', !isEndorsement.value && details.duration_months ? formatDate(expiryDate(details.effective_date, details.duration_months)) : null],
         ['Motif', details.reason],
         ['Créée par', props.request.created_by],
     ].filter(([, value]) => value);

@@ -8,7 +8,7 @@ import FormField from '@/Components/Asaci/FormField.vue';
 import InsuredFields from '@/Components/Asaci/InsuredFields.vue';
 import VehiclePicker from '@/Components/Asaci/VehiclePicker.vue';
 import { route } from '@/route';
-import { cardClass, inputClass, primaryButton, secondaryButton, today } from '@/utils/asaci';
+import { cardClass, expiryDate, inputClass, primaryButton, secondaryButton, today } from '@/utils/asaci';
 
 const props = defineProps({
     platform: { type: Object, required: true },
@@ -40,6 +40,8 @@ const form = useForm({
     vehicle: draft?.vehicle ?? null,
     next: 'simulation',
 });
+
+const expiry = computed(() => expiryDate(form.effective_date, form.duration_months));
 
 const client = computed(() => props.clients.find((item) => item.id === form.client_id));
 const plate = computed(() => props.initial.registration ?? (client.value?.vehicles?.length === 1 ? client.value.vehicles[0].registration_number : '') ?? '');
@@ -109,7 +111,7 @@ function submit(next = 'simulation') {
             <section :class="cardClass">
                 <h2 class="mb-4 text-sm font-semibold text-slate-900">1. Compagnie et période</h2>
                 <div class="grid gap-4 sm:grid-cols-3">
-                    <FormField label="Compagnie" required :error="form.errors.company_id">
+                    <FormField label="Compagnie" required :error="form.errors.company_id" class="sm:col-span-3">
                         <select v-model="form.company_id" :class="inputClass">
                             <option value="" disabled>Choisir…</option>
                             <option v-for="company in companies" :key="company.id" :value="company.id">{{ company.name }}</option>
@@ -122,6 +124,9 @@ function submit(next = 'simulation') {
                         <select v-model="form.duration_months" :class="inputClass">
                             <option v-for="duration in durations" :key="duration.months" :value="duration.months">{{ duration.label }}</option>
                         </select>
+                    </FormField>
+                    <FormField label="Date d’échéance" hint="Calculée d’après la date d’effet et la durée.">
+                        <input :value="expiry" type="date" disabled :class="inputClass" />
                     </FormField>
                 </div>
             </section>
