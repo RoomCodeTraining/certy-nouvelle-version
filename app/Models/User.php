@@ -69,6 +69,15 @@ class User extends Authenticatable
     }
 
     /**
+     * Rapport de production : tout le cabinet pour l'administrateur du cabinet,
+     * les collaborateurs de son bureau pour l'administrateur représentation.
+     */
+    public function canViewProduction(): bool
+    {
+        return $this->isRoot() || $this->isOfficeAdmin();
+    }
+
+    /**
      * Saisit l'accès ASACI du cabinet : réservé à l'administrateur du cabinet (root).
      */
     public function canManageAsaciConnection(): bool

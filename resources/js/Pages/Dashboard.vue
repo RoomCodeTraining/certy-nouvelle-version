@@ -69,7 +69,9 @@ function statusBadgeClass(status) {
     return "bg-amber-100 text-amber-800";
 }
 
-const isRoot = computed(() => page.props.auth?.user?.is_root ?? false);
+const canViewProduction = computed(
+    () => page.props.auth?.user?.can_view_production ?? false,
+);
 
 const PRODUCTION_HINT_STORAGE_KEY =
     "dashboard:production-report-hint-dismissed";
@@ -90,7 +92,7 @@ onMounted(() => {
 
 const showProductionHint = computed(
     () =>
-        isRoot.value &&
+        canViewProduction.value &&
         props.showProductionExportHint &&
         !isProductionHintDismissed.value,
 );

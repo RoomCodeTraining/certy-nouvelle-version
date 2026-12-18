@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Models\Contract;
+use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -20,10 +22,7 @@ class ProductionController extends Controller
      */
     public function index(Request $request): Response
     {
-        $user = $request->user();
-        if (! $user || ! $user->isRoot()) {
-            abort(403);
-        }
+        abort_unless($request->user()?->canViewProduction(), 403);
 
         [$rows, $start, $end, $users] = $this->buildData($request);
 
@@ -47,10 +46,7 @@ class ProductionController extends Controller
      */
     public function export(Request $request): StreamedResponse
     {
-        $user = $request->user();
-        if (! $user || ! $user->isRoot()) {
-            abort(403);
-        }
+        abort_unless($request->user()?->canViewProduction(), 403);
 
         [$rows, $start, $contracts] = $this->buildData($request, forExport: true);
 
@@ -208,7 +204,7 @@ class ProductionController extends Controller
         }
         $end = (clone $start)->endOfMonth();
 
-        $query = Contract::query()
+        $query = $this->visibleTo(Contract::query(), $request->user())
             ->with(['createdBy:id,name'])
             ->whereIn('status', Contract::PRODUCTION_STATUSES)
             // ->whereNotNull('attestation_number')
@@ -273,6 +269,27 @@ class ProductionController extends Controller
         })->all();
 
         return [$rows, $start, $end, $users];
+    }
+
+    /**
+     * L'administrateur du cabinet voit toute la production ; l'administrateur représentation, celle des
+     * collaborateurs de son bureau (lui compris). Sans bureau, il ne voit que la sienne.
+     *
+     * @param  Builder<Contract>  $query
+     * @return Builder<Contract>
+     */
+    private function visibleTo(Builder $query, User $user): Builder
+    {
+        if ($user->isRoot()) {
+            return $query;
+        }
+
+        $office = strtolower(trim((string) $user->office_code));
+        $team = $office === ''
+            ? User::query()->whereKey($user->id)
+            : User::query()->whereRaw('LOWER(TRIM(office_code)) = ?', [$office]);
+
+        return $query->whereIn('created_by_id', $team->select('id'));
     }
 }
 

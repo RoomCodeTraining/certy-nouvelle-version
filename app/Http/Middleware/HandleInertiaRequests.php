@@ -63,6 +63,7 @@ class HandleInertiaRequests extends Middleware
                         'email' => $user->email,
                         'is_root' => $user->isRoot(),
                         'can_manage_utilisateurs' => $user->isRoot() || $user->isOfficeAdmin(),
+                        'can_view_production' => $user->canViewProduction(),
                         'can_manage_asaci_connection' => $user->canManageAsaciConnection(),
                         'onboarding_completed' => $user->hasCompletedOnboarding(),
                         'current_organization' => $user->currentOrganization()?->only(['id', 'name', 'slug']),
