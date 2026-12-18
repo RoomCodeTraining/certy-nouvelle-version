@@ -472,6 +472,19 @@ class AsaciClient
     }
 
     /**
+     * Prime de la proposition avec la couverture donnée, calculée par la plateforme sans rien enregistrer.
+     *
+     * @param  array<string, mixed>  $cover
+     * @return array<mixed>
+     *
+     * @throws AsaciException
+     */
+    public function simulateCover(string $contractId, string $vehicleId, array $cover): array
+    {
+        return $this->send("/api/v1/provider/contracts/{$contractId}/vehicles/{$vehicleId}/cover/simulate", fn (PendingRequest $request, string $path): Response => $request->timeout(60)->post($path, $cover));
+    }
+
+    /**
      * Génère le lien de paiement ASAPay de la proposition.
      *
      * @return array<mixed>

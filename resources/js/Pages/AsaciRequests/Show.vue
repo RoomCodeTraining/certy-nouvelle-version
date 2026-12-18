@@ -4,10 +4,12 @@ import { Deferred, Link, router, usePage } from '@inertiajs/vue3';
 import DashboardLayout from '@/Layouts/DashboardLayout.vue';
 import PageHeader from '@/Components/PageHeader.vue';
 import CoverForm from '@/Components/Asaci/CoverForm.vue';
+import CoverSimulator from '@/Components/Asaci/CoverSimulator.vue';
+import IconTabs from '@/Components/IconTabs.vue';
 import { useConfirm } from '@/Composables/useConfirm';
 import { route } from '@/route';
 import { formatDate } from '@/utils/formatDate';
-import { cardClass, money, primaryButton, requestStatusClass, secondaryButton } from '@/utils/asaci';
+import { cardClass, money, primaryButton, quotationLines, requestStatusClass, secondaryButton } from '@/utils/asaci';
 
 const props = defineProps({
     request: { type: Object, required: true },
@@ -39,19 +41,16 @@ const summary = computed(() => {
     ].filter(([, value]) => value);
 });
 
-const lines = computed(() => {
-    const q = quotation.value;
-    if (!q?.guarantees) return [];
-    return [
-        ...q.guarantees.map((item) => [item.label, item.amount]),
-        ['Accessoires', q.accessory],
-        ['Accessoire courtier', q.broker_accessory],
-        ['Taxes', q.taxes],
-        ['FGA', q.fga],
-        ['Carte brune CEDEAO', q.cedeao],
-        ['Certificat CIMA', q.cima],
-    ].filter(([, amount]) => amount);
-});
+const lines = computed(() => quotationLines(quotation.value));
+
+/* Garanties : ce qui est enregistré sur la proposition. Simulation : essais calculés sans rien enregistrer. */
+const coverTab = ref('cover');
+const coverTabs = [
+    { value: 'cover', label: 'Garanties', icon: 'shieldCheck', description: 'Enregistrées sur la proposition' },
+    { value: 'simulation', label: 'Simulation', icon: 'sliders', description: 'Comparer sans rien enregistrer' },
+];
+// Le formulaire repart des garanties enregistrées après chaque application.
+const coverKey = computed(() => JSON.stringify(props.request.details.cover ?? null));
 
 const busy = ref('');
 function act(action) {
@@ -158,7 +157,12 @@ onUnmounted(() => clearInterval(timer));
                             <p class="mt-1 text-sm text-red-600">{{ options.error }}</p>
                             <button type="button" :class="[secondaryButton, 'mt-4']" @click="router.reload({ only: ['options'] })">Réessayer</button>
                         </section>
-                        <CoverForm v-else-if="options" :request-id="request.id" :options="options" :cover="request.details.cover" />
+                        <div v-else-if="options" class="space-y-4">
+                            <IconTabs v-model="coverTab" label="Garanties de la proposition" :tabs="coverTabs" />
+                            <CoverForm v-show="coverTab === 'cover'" :key="coverKey" :request-id="request.id" :options="options" :cover="request.details.cover" />
+                            <!-- Reste monté : les essais gardés survivent au changement d'onglet et à l'application. -->
+                            <CoverSimulator v-show="coverTab === 'simulation'" :request-id="request.id" :options="options" :cover="request.details.cover" :current-total="request.amount" />
+                        </div>
                     </Deferred>
                 </template>
 

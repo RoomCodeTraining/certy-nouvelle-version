@@ -419,6 +419,36 @@ class AsaciJourneyTest extends TestCase
         Http::assertSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/bns-rate') && $http->data() === ['bnsRate' => null]);
     }
 
+    public function test_simulation_prices_another_cover_without_changing_the_proposal(): void
+    {
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness())->assertSessionHasNoErrors();
+        $request = AsaciRequest::sole();
+
+        $this->postJson("/asaci-requests/{$request->id}/simulate", ['formula' => 'TIERS_COMPLET', 'damage' => ['DMG_GLASS'], 'ipt' => 'IPT_1'])
+            ->assertOk()
+            ->assertJson(['total' => 81000, 'net' => 50000, 'formula_label' => 'Tiers complet', 'reference' => 'PR-1']);
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'POST' && str_ends_with($http->url(), '/contracts/CTR-1/vehicles/VEH-1/cover/simulate')
+            && $http['contractVehicleId'] === 'CV-1' && $http['formulaCode'] === 'TIERS_COMPLET' && $http['damageGuarantees'] === ['DMG_GLASS'] && $http['iptGuarantees'] === ['IPT_1']);
+
+        // Rien n'est enregistré : ni sur la plateforme, ni sur la demande.
+        Http::assertNotSent(fn (HttpRequest $http): bool => $http->method() === 'PUT' || str_ends_with($http->url(), '/calculate'));
+        $this->assertSame(69000, $request->fresh()->amount);
+        $this->assertArrayNotHasKey('cover', $request->fresh()->details);
+
+        $this->postJson("/asaci-requests/{$request->id}/simulate", ['formula' => 'MOTO'])->assertJsonValidationErrors(['formula' => 'Ce choix n’est pas proposé pour ce véhicule.']);
+
+        $this->platform['refuse_simulation'] = true;
+        $this->postJson("/asaci-requests/{$request->id}/simulate", ['formula' => 'TIERS_COMPLET'])->assertUnprocessable()->assertJson(['message' => 'Plateforme ASACI : Garantie indisponible']);
+
+        $request->update(['status' => AsaciRequest::STATUS_PAYMENT]);
+        $this->postJson("/asaci-requests/{$request->id}/simulate", ['formula' => 'TIERS_COMPLET'])->assertConflict();
+
+        $other = User::factory()->create();
+        $other->organizations()->attach($this->organization->id, ['role' => 'member']);
+        $this->actingAs($other)->postJson("/asaci-requests/{$request->id}/simulate", [])->assertForbidden();
+    }
+
     public function test_a_vehicle_without_bns_cannot_get_one(): void
     {
         $this->platform['bns_max'] = 0;
@@ -541,6 +571,9 @@ class AsaciJourneyTest extends TestCase
                 $path === '/contracts' => Http::response($this->platform['contracts'] ?? []),
                 $path === '/contracts/CTR-1' => Http::response(['contract' => ['id' => 'CTR-1', ...$this->platform['contract']], 'breakdown' => $this->platform['breakdown']]),
                 str_ends_with($path, '/tarification/CTR-1/bns-reductions/max-rates') => Http::response(['contractId' => 'CTR-1', 'scope' => 'MONO', 'maxRate' => $this->platform['bns_max'] ?? 10]),
+                str_ends_with($path, '/cover/simulate') => ($this->platform['refuse_simulation'] ?? false)
+                    ? Http::response(['message' => 'Garantie indisponible'], 422)
+                    : Http::response(['breakdown' => $this->breakdown(81000), 'total' => 81000]),
                 $path === '/contracts/CTR-1/covers' => Http::response([['vehicleId' => 'VEH-1', 'vehicle' => $vehicle(), 'cover' => ['contractVehicleId' => 'CV-1']]]),
                 str_ends_with($path, '/payments/status') => Http::response(['status' => $this->platform['paid']]),
                 str_ends_with($path, '/payments') => Http::response($this->platform['payments']),

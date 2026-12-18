@@ -137,21 +137,9 @@ class AsaciNewBusiness
     {
         $client = $this->client->forCompany($request->company);
         $contractId = self::contractId($request);
-        $vehicle = $client->contractCovers($contractId)[0] ?? null;
+        $vehicle = $this->coveredVehicle($client, $contractId);
 
-        if (blank($vehicle['vehicleId'] ?? null)) {
-            throw AsaciException::unavailable();
-        }
-
-        $client->saveCover($contractId, (string) $vehicle['vehicleId'], array_filter([
-            'contractVehicleId' => $vehicle['cover']['contractVehicleId'] ?? null,
-            'formulaCode' => $cover['formula'],
-            'withDamageGuarantee' => $cover['damage'] !== [] ? true : null,
-            'damageGuarantees' => $cover['damage'],
-            'iptGuarantees' => array_filter([$cover['ipt']]),
-            'icGuarantees' => array_filter([$cover['ic']]),
-            'assistanceCodes' => array_filter([$cover['assistance']]),
-        ], fn (mixed $value): bool => filled($value)));
+        $client->saveCover($contractId, (string) $vehicle['vehicleId'], self::coverPayload($vehicle, $cover));
 
         $previous = (array) ($request->details['cover'] ?? []);
 
@@ -171,6 +159,67 @@ class AsaciNewBusiness
         $detail = $this->priced($client, $contractId) ?? throw new AsaciException(self::NOT_PRICED);
 
         return self::quotation((array) $detail['breakdown'], (string) ($request->asaci['proposal_number'] ?? $contractId));
+    }
+
+    /**
+     * Prime qu'aurait la proposition avec cette formule et ces garanties optionnelles, calculée par la plateforme
+     * sans rien enregistrer : la proposition et sa prime restent inchangées.
+     *
+     * @param  array{formula: ?string, damage: list<string>, ipt: ?string, ic: ?string, assistance: ?string}  $cover
+     * @return array<string, mixed>
+     *
+     * @throws AsaciException
+     */
+    public function simulateCover(AsaciRequest $request, array $cover): array
+    {
+        $client = $this->client->forCompany($request->company);
+        $contractId = self::contractId($request);
+        $vehicle = $this->coveredVehicle($client, $contractId);
+
+        $simulation = $client->simulateCover($contractId, (string) $vehicle['vehicleId'], self::coverPayload($vehicle, $cover));
+        $breakdown = (array) ($simulation['breakdown'] ?? data_get($simulation, 'data.breakdown') ?? []);
+        $total = $simulation['total'] ?? data_get($simulation, 'data.total') ?? $breakdown['total'] ?? null;
+
+        return self::quotation([...$breakdown, ...($total === null ? [] : ['total' => $total])], (string) ($request->asaci['proposal_number'] ?? $contractId));
+    }
+
+    /**
+     * Véhicule de la proposition, avec sa couverture actuelle.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws AsaciException
+     */
+    private function coveredVehicle(AsaciClient $client, string $contractId): array
+    {
+        $vehicle = $client->contractCovers($contractId)[0] ?? null;
+
+        if (blank($vehicle['vehicleId'] ?? null)) {
+            throw AsaciException::unavailable();
+        }
+
+        return $vehicle;
+    }
+
+    /**
+     * Couverture au format de la plateforme : sans formule ni garantie optionnelle, la proposition revient aux
+     * garanties obligatoires.
+     *
+     * @param  array<string, mixed>  $vehicle
+     * @param  array{formula: ?string, damage: list<string>, ipt: ?string, ic: ?string, assistance: ?string}  $cover
+     * @return array<string, mixed>
+     */
+    private static function coverPayload(array $vehicle, array $cover): array
+    {
+        return array_filter([
+            'contractVehicleId' => $vehicle['cover']['contractVehicleId'] ?? null,
+            'formulaCode' => $cover['formula'],
+            'withDamageGuarantee' => $cover['damage'] !== [] ? true : null,
+            'damageGuarantees' => $cover['damage'],
+            'iptGuarantees' => array_filter([$cover['ipt']]),
+            'icGuarantees' => array_filter([$cover['ic']]),
+            'assistanceCodes' => array_filter([$cover['assistance']]),
+        ], fn (mixed $value): bool => filled($value));
     }
 
     /**
