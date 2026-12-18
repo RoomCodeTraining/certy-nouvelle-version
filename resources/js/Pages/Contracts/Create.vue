@@ -38,6 +38,7 @@ const form = useForm({
     client_id: '',
     insured: { type: 'TAPP', last_name: '', first_name: '', phone: '', email: '', id_number: '', ...draft?.insured },
     vehicle: draft?.vehicle ?? null,
+    next: 'simulation',
 });
 
 const client = computed(() => props.clients.find((item) => item.id === form.client_id));
@@ -73,7 +74,9 @@ watch(() => props.vehicle, (value) => {
     }
 });
 
-function submit() {
+/** Après le véhicule : simuler les garanties, ou créer directement la proposition à valider. */
+function submit(next = 'simulation') {
+    form.next = next;
     form.post(route('contracts.store'), { preserveScroll: true });
 }
 </script>
@@ -102,7 +105,7 @@ function submit() {
             <Link v-else-if="platform.connected" :href="route('contracts.create')" :class="[secondaryButton, 'mt-4']">Réessayer</Link>
         </section>
 
-        <form v-else class="max-w-3xl space-y-5" @submit.prevent="submit">
+        <form v-else class="max-w-3xl space-y-5" @submit.prevent="submit()">
             <section :class="cardClass">
                 <h2 class="mb-4 text-sm font-semibold text-slate-900">1. Compagnie et période</h2>
                 <div class="grid gap-4 sm:grid-cols-3">
@@ -152,9 +155,14 @@ function submit() {
                 />
             </section>
 
-            <div class="flex justify-end">
-                <button type="submit" :class="[primaryButton, 'w-full sm:w-auto']" :disabled="form.processing">
-                    {{ form.processing ? 'Calcul de la prime…' : 'Continuer vers la simulation' }}
+            <div class="flex flex-wrap items-center justify-end gap-3">
+                <p v-if="!form.vehicle" class="mr-auto text-sm text-slate-500">Identifiez le véhicule pour continuer.</p>
+                <p v-else class="mr-auto hidden text-sm text-slate-500 lg:block">La prime est calculée par ASACI dans les deux cas.</p>
+                <button type="button" :class="[secondaryButton, 'w-full sm:w-auto']" :disabled="form.processing || !form.vehicle" @click="submit('simulation')">
+                    {{ form.processing && form.next === 'simulation' ? 'Calcul de la prime…' : 'Faire une simulation' }}
+                </button>
+                <button type="button" :class="[primaryButton, 'w-full sm:w-auto']" :disabled="form.processing || !form.vehicle" @click="submit('proposal')">
+                    {{ form.processing && form.next === 'proposal' ? 'Création de la proposition…' : 'Créer la proposition' }}
                 </button>
             </div>
         </form>

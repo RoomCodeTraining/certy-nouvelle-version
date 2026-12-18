@@ -85,9 +85,10 @@ class NewBusinessController extends Controller
             $requests->abandon($previous);
         }
 
-        $requests->quote($asaciRequest);
+        $quoted = $requests->quote($asaciRequest)->status === AsaciRequest::STATUS_QUOTED;
 
-        return redirect()->route('asaci-requests.show', $asaciRequest);
+        // « Créer la proposition » ouvre les garanties et la validation ; sinon, la simulation (onglet par défaut).
+        return redirect()->route('asaci-requests.show', $quoted && $request->input('next') === 'proposal' ? [$asaciRequest, 'tab' => 'cover'] : $asaciRequest);
     }
 
     public function findVehicle(Request $request, AsaciVehicles $vehicles): RedirectResponse
