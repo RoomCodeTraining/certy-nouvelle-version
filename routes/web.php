@@ -13,6 +13,7 @@ use App\Http\Controllers\ContractController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalController;
 use App\Http\Controllers\Finance\CommissionController;
+use App\Http\Controllers\Finance\CommissionWalletController;
 use App\Http\Controllers\Finance\PaymentController;
 use App\Http\Controllers\RedirectController;
 use App\Http\Controllers\Reports\ProductionController;
@@ -123,6 +124,12 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     // Encaissements et commissions : chacun les siens, son bureau pour l'administrateur représentation, tout pour le root
     Route::get('/encaissements', [PaymentController::class, 'index'])->name('payments.index');
     Route::get('/commissions', [CommissionController::class, 'index'])->name('commissions.index');
+    // Retrait des commissions : administrateur principal (BROKER_ADMIN sur la plateforme ASACI)
+    Route::get('/commissions/retraits', [CommissionWalletController::class, 'index'])->name('commissions.wallet');
+    Route::post('/commissions/retraits', [CommissionWalletController::class, 'storeWithdrawal'])->name('commissions.withdrawals.store');
+    Route::post('/commissions/moyens-de-reversement', [CommissionWalletController::class, 'storeAccount'])->name('commissions.accounts.store');
+    Route::delete('/commissions/moyens-de-reversement/{account}', [CommissionWalletController::class, 'destroyAccount'])->name('commissions.accounts.destroy');
+
     // Rapport de production : tout le cabinet pour le root, son bureau pour l'administrateur représentation
     Route::get('/reports/production', [ProductionController::class, 'index'])->name('reports.production.index');
     Route::get('/reports/production/export', [ProductionController::class, 'export'])->name('reports.production.export');

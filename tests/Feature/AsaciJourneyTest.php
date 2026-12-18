@@ -465,6 +465,49 @@ class AsaciJourneyTest extends TestCase
         $this->assertSame(2, $deleted());
     }
 
+    public function test_main_administrator_withdraws_commissions_from_the_wallet(): void
+    {
+        $this->platform['wallet'] = ['balance' => 120000];
+        $this->platform['accounts'] = [['id' => 'ACC-1', 'type' => 'BANK', 'bankName' => 'SGCI', 'accountNumber' => 'CI0080100123456789', 'holderName' => 'Cabinet SA']];
+        $admin = User::factory()->create(['is_root' => true]);
+        $admin->organizations()->attach($this->organization->id, ['role' => 'admin']);
+
+        // Le portefeuille est celui du cabinet : ni le producteur ni l'administrateur représentation n'y accèdent.
+        $this->actingAs($this->user)->get('/commissions/retraits')->assertForbidden();
+        $this->post('/commissions/retraits', ['payout_account_id' => 'ACC-1', 'amount' => 1000])->assertForbidden();
+
+        $this->actingAs($admin)->get('/commissions/retraits')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Finance/CommissionWallet')
+            ->where('error', null)
+            ->where('balance', 120000)
+            ->where('accounts', [['id' => 'ACC-1', 'type' => 'BANK', 'label' => 'SGCI', 'detail' => '•••• 6789', 'holder' => 'Cabinet SA']])
+            ->where('withdrawals', []));
+
+        // Moyen Mobile Money : numéro réduit aux chiffres.
+        $this->post('/commissions/moyens-de-reversement', ['type' => 'MOBILE_MONEY', 'operator' => 'ORANGE', 'phone_number' => '07 00 00 00 00', 'holder_name' => 'Awa Koné'])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', 'Moyen de reversement ajouté.');
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'POST' && str_ends_with($http->url(), '/provider/commission-wallet/accounts')
+            && $http->data() === ['type' => 'MOBILE_MONEY', 'operator' => 'ORANGE', 'phoneNumber' => '0700000000', 'holderName' => 'Awa Koné']);
+        $this->post('/commissions/moyens-de-reversement', ['type' => 'BANK', 'holder_name' => 'X'])->assertSessionHasErrors(['bank_name', 'account_number']);
+
+        // Retrait : au plus le solde, relu avant la demande.
+        $this->post('/commissions/retraits', ['payout_account_id' => 'ACC-1', 'amount' => 150000])->assertSessionHasErrors(['amount' => 'Le montant dépasse le solde disponible (120 000 F CFA).']);
+        $this->post('/commissions/retraits', ['payout_account_id' => 'ACC-1', 'amount' => 50000])->assertSessionHasNoErrors()->assertSessionHas('success', 'Retrait RET-1 de 50 000 F CFA demandé.');
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'POST' && str_ends_with($http->url(), '/provider/commission-wallet/withdrawals') && $http->data() === ['payoutAccountId' => 'ACC-1', 'amount' => 50000]);
+        $this->get('/commissions/retraits')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('balance', 70000)
+            ->where('withdrawals.0.reference', 'RET-1')
+            ->where('withdrawals.0.status_label', 'En attente')
+            ->where('withdrawals.0.account', 'SGCI · •••• 6789'));
+
+        $this->delete('/commissions/moyens-de-reversement/ACC-2')->assertSessionHasNoErrors();
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'DELETE' && str_ends_with($http->url(), '/provider/commission-wallet/accounts/ACC-2'));
+
+        // Compte ASACI sans le rôle BROKER_ADMIN : le motif est expliqué.
+        $this->platform['wallet_forbidden'] = true;
+        $this->get('/commissions/retraits')->assertInertia(fn (AssertableInertia $page) => $page->where('error', fn (string $error): bool => str_contains($error, 'BROKER_ADMIN')));
+    }
+
     public function test_paid_link_cannot_be_cancelled(): void
     {
         $this->actingAs($this->user)->get('/contracts/create');
@@ -726,6 +769,19 @@ class AsaciJourneyTest extends TestCase
                 $this->platform['payments'] = [['status' => 'PENDING', 'paymentLink' => 'https://pay.test/1', 'createdDate' => '2026-01-01']];
             }
 
+            if ($method === 'POST' && $path === '/commission-wallet/accounts') {
+                $this->platform['accounts'][] = ['id' => 'ACC-2', ...$http->data()];
+
+                return Http::response(['id' => 'ACC-2'], 201);
+            }
+
+            if ($method === 'POST' && $path === '/commission-wallet/withdrawals') {
+                $this->platform['withdrawals'][] = ['id' => 'W-1', 'reference' => 'RET-1', 'status' => 'PENDING', 'createdDate' => now()->toIso8601String(), ...$http->data()];
+                $this->platform['wallet']['balance'] -= $http['amount'];
+
+                return Http::response(['id' => 'W-1', 'reference' => 'RET-1', 'status' => 'PENDING'], 201);
+            }
+
             if ($method === 'PATCH' && $path === '/endorsements/CTR-1' && isset($this->platform['after_endorsement'])) {
                 $this->platform['contract']['status'] = $this->platform['after_endorsement'];
             }
@@ -753,6 +809,11 @@ class AsaciJourneyTest extends TestCase
                 $path === '/subscribers' => Http::response(['id' => 'SUB-1']),
                 $path === '/contracts/proposals' => Http::response([]),
                 $path === '/commissions' => Http::response($this->platform['commissions'] ?? []),
+                str_starts_with($path, '/commission-wallet') && ($this->platform['wallet_forbidden'] ?? false) => Http::response(['detail' => 'Forbidden'], 403, ['Content-Type' => 'application/json']),
+                $path === '/commission-wallet' => Http::response($this->platform['wallet'] ?? ['balance' => 0]),
+                $path === '/commission-wallet/accounts' => Http::response($this->platform['accounts'] ?? []),
+                str_starts_with($path, '/commission-wallet/accounts/') => Http::response('', 204),
+                $path === '/commission-wallet/withdrawals' => Http::response($this->platform['withdrawals'] ?? []),
                 $path === '/pricing/proposal/pdf' => ($this->platform['pdf_outage'] ?? false) ? Http::response('', 503) : Http::response('%PDF-1.7 ASACI', 200, ['Content-Type' => 'application/pdf']),
                 $path === '/contracts/cover/catalog' => Http::response([
                     'formulas' => [['code' => 'TIERS_COMPLET', 'label' => 'Tiers complet', 'applicableCategories' => '01,12'], ['code' => 'MOTO', 'applicableCategories' => '05']],

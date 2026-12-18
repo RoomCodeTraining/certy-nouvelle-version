@@ -392,6 +392,77 @@ class AsaciClient
     }
 
     /**
+     * Portefeuille de commissions du courtier : solde (net des commissions non payées moins les retraits non échoués).
+     * Réservé aux comptes BROKER_ADMIN et BROKER_USER.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws AsaciException
+     */
+    public function commissionWallet(): array
+    {
+        return $this->get('/api/v1/provider/commission-wallet');
+    }
+
+    /**
+     * Moyens de reversement des commissions (5 au plus).
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws AsaciException
+     */
+    public function payoutAccounts(): array
+    {
+        return $this->all('/api/v1/provider/commission-wallet/accounts');
+    }
+
+    /**
+     * Ajoute un moyen de reversement : Mobile Money (operator, phoneNumber) ou banque (bankName, accountNumber).
+     * BROKER_ADMIN seulement.
+     *
+     * @param  array<string, string>  $account
+     * @return array<mixed>
+     *
+     * @throws AsaciException
+     */
+    public function addPayoutAccount(array $account): array
+    {
+        return $this->send('/api/v1/provider/commission-wallet/accounts', fn (PendingRequest $request, string $path): Response => $request->post($path, $account));
+    }
+
+    /**
+     * @throws AsaciException
+     */
+    public function deletePayoutAccount(string $accountId): void
+    {
+        $this->send("/api/v1/provider/commission-wallet/accounts/{$accountId}", fn (PendingRequest $request, string $path): Response => $request->delete($path));
+    }
+
+    /**
+     * Retraits de commissions demandés.
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws AsaciException
+     */
+    public function withdrawals(): array
+    {
+        return $this->all('/api/v1/provider/commission-wallet/withdrawals');
+    }
+
+    /**
+     * Demande un retrait (créé en PENDING, référence RET-…) : montant entier, au plus égal au solde. BROKER_ADMIN seulement.
+     *
+     * @return array<mixed>
+     *
+     * @throws AsaciException
+     */
+    public function requestWithdrawal(string $payoutAccountId, int $amount): array
+    {
+        return $this->send('/api/v1/provider/commission-wallet/withdrawals', fn (PendingRequest $request, string $path): Response => $request->post($path, ['payoutAccountId' => $payoutAccountId, 'amount' => $amount]));
+    }
+
+    /**
      * Propositions (contrats DRAFT) du compte.
      *
      * @return list<array<string, mixed>>
