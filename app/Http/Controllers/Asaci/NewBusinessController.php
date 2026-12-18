@@ -29,6 +29,9 @@ use Inertia\Response;
  */
 class NewBusinessController extends Controller
 {
+    /** Session : identifiants ASACI des véhicules créés par l'utilisateur, qu'il peut supprimer. */
+    private const CREATED_VEHICLES = 'asaci_created_vehicles';
+
     public function create(Request $request, AsaciCatalog $catalog): Response
     {
         $user = $request->user();
@@ -104,7 +107,38 @@ class NewBusinessController extends Controller
 
     public function createVehicle(CreateVehicleRequest $request, AsaciVehicles $vehicles): RedirectResponse
     {
-        return $this->identified('vehicle_form', fn (): array => $vehicles->create(Company::findOrFail($request->validated('company_id')), $request->validated()));
+        return $this->identified('vehicle_form', function () use ($request, $vehicles): array {
+            $vehicle = $vehicles->create(Company::findOrFail($request->validated('company_id')), $request->validated());
+            // Seul un véhicule créé ici, par l'utilisateur, peut être supprimé ensuite (saisie erronée).
+            $request->session()->push(self::CREATED_VEHICLES, $vehicle['asaci_id']);
+
+            return [...$vehicle, 'created' => true];
+        });
+    }
+
+    /**
+     * Supprime de la plateforme ASACI un véhicule créé par erreur, tant qu'aucune demande ne l'utilise.
+     */
+    public function destroyVehicle(Request $request, string $vehicle, AsaciClient $client): RedirectResponse
+    {
+        $created = (array) $request->session()->get(self::CREATED_VEHICLES, []);
+        abort_unless(in_array($vehicle, $created, true), 403);
+
+        $used = AsaciRequest::query()->where('details->vehicle->asaci_id', $vehicle)->where('status', '!=', AsaciRequest::STATUS_CANCELLED)->value('reference');
+
+        if ($used !== null) {
+            return back()->withErrors(['vehicle_delete' => "Ce véhicule est utilisé par la demande {$used} : abandonnez-la d’abord."]);
+        }
+
+        try {
+            $client->deleteVehicle($vehicle);
+        } catch (AsaciException $exception) {
+            return back()->withErrors(['vehicle_delete' => $exception->getMessage()]);
+        }
+
+        $request->session()->put(self::CREATED_VEHICLES, array_values(array_diff($created, [$vehicle])));
+
+        return back()->with('success', 'Véhicule supprimé de la plateforme ASACI.');
     }
 
     /**

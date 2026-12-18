@@ -34,6 +34,7 @@ export function route(name, ...params) {
             `/contracts/${id}/asaci-document?document=${encodeURIComponent(document)}`,
         'contracts.vehicle.find': () => '/contracts/create/vehicle/find',
         'contracts.vehicle.create': () => '/contracts/create/vehicle',
+        'contracts.vehicle.destroy': (id) => `/contracts/create/vehicle/${encodeURIComponent(id)}`,
         'asaci-requests.index': () => '/asaci-requests',
         'asaci-requests.show': (id) => `/asaci-requests/${id}`,
         'asaci-requests.quote': (id) => `/asaci-requests/${id}/quote`,
