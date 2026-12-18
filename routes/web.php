@@ -74,7 +74,6 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::get('/contracts/create', [NewBusinessController::class, 'create'])->name('contracts.create');
     Route::post('/contracts', [NewBusinessController::class, 'store'])->name('contracts.store');
     Route::post('/contracts/create/vehicle/find', [NewBusinessController::class, 'findVehicle'])->name('contracts.vehicle.find');
-    Route::post('/contracts/create/vehicle/scan', [NewBusinessController::class, 'scanVehicle'])->name('contracts.vehicle.scan');
     Route::post('/contracts/create/vehicle', [NewBusinessController::class, 'createVehicle'])->name('contracts.vehicle.create');
     Route::get('/contracts/endorse', [EndorsementController::class, 'select'])->name('contracts.endorse.select');
     Route::get('/contracts/{contract}/endorse', [EndorsementController::class, 'create'])->name('contracts.endorse');

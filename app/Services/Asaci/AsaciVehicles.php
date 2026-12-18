@@ -3,11 +3,10 @@
 namespace App\Services\Asaci;
 
 use App\Models\Company;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 
 /**
- * Véhicule identifié par la plateforme ASACI : par immatriculation, par lecture de la carte grise ou par saisie.
+ * Véhicule identifié par la plateforme ASACI : par immatriculation ou par saisie.
  *
  * @phpstan-type VehicleFields array{asaci_id: string, registration: string, make: string, model: string, chassis_number: ?string, fiscal_power: ?int, engine_capacity: ?int, energy: ?string, usage: ?string, category_code: ?string, category_label: ?string, first_registration_date: ?string}
  */
@@ -33,21 +32,9 @@ class AsaciVehicles
         } catch (AsaciException $exception) {
             // Un véhicule inconnu répond 404 : ce n'est pas une panne.
             throw $exception->response()?->status() === 404
-                ? AsaciException::refused('Véhicule inconnu de la plateforme ASACI : envoyez la carte grise ou saisissez-le.')
+                ? AsaciException::refused('Véhicule inconnu de la plateforme ASACI : saisissez-le.')
                 : $exception;
         }
-    }
-
-    /**
-     * @return VehicleFields
-     *
-     * @throws AsaciException
-     */
-    public function scan(Company $company, UploadedFile $front, ?UploadedFile $back = null): array
-    {
-        $vehicle = $this->client->forCompany($company)->scanRegistrationCard($front, $back);
-
-        return self::fields(isset($vehicle['id']) ? $vehicle : (array) ($vehicle['vehicle'] ?? []), 'La carte grise n’a pas pu être lue entièrement. Reprenez une photo nette du recto et du verso.');
     }
 
     /**

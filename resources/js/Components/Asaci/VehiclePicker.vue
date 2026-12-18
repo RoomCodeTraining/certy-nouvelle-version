@@ -6,7 +6,7 @@ import SearchableSelect from '@/Components/SearchableSelect.vue';
 import { route } from '@/route';
 import { inputClass, primaryButton, secondaryButton, today } from '@/utils/asaci';
 
-/** Véhicule identifié par la plateforme ASACI : immatriculation, carte grise, ou saisie. */
+/** Véhicule identifié par la plateforme ASACI : immatriculation ou saisie. */
 const vehicle = defineModel({ type: Object, default: null });
 const props = defineProps({
     companyId: { type: [Number, String], default: '' },
@@ -18,13 +18,11 @@ const props = defineProps({
 
 const TABS = [
     { value: 'find', label: 'Immatriculation' },
-    { value: 'scan', label: 'Carte grise' },
     { value: 'manual', label: 'Saisie manuelle' },
 ];
 const tab = ref('find');
 
 const find = useForm({ registration: props.registration, company_id: '' });
-const scan = useForm({ front: null, back: null, company_id: '' });
 const manual = useForm({
     company_id: '',
     registration_number: '',
@@ -185,20 +183,6 @@ const firstError = (form) => form.errors.company_id ?? null;
                         </button>
                     </span>
                 </FormField>
-            </div>
-
-            <div v-else-if="tab === 'scan'" class="space-y-4">
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <FormField label="Recto" required :error="scan.errors.front ?? firstError(scan) ?? ''">
-                        <input type="file" accept="image/jpeg,image/png,application/pdf" :class="inputClass" @change="scan.front = $event.target.files[0] ?? null" />
-                    </FormField>
-                    <FormField label="Verso" :error="scan.errors.back ?? ''">
-                        <input type="file" accept="image/jpeg,image/png,application/pdf" :class="inputClass" @change="scan.back = $event.target.files[0] ?? null" />
-                    </FormField>
-                </div>
-                <button type="button" :class="secondaryButton" :disabled="scan.processing || !scan.front" @click="submit(scan, 'contracts.vehicle.scan')">
-                    {{ scan.processing ? 'Lecture en cours…' : 'Lire la carte grise' }}
-                </button>
             </div>
 
             <template v-else>

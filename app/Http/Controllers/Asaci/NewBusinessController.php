@@ -100,17 +100,6 @@ class NewBusinessController extends Controller
         return $this->identified('registration', fn (): array => $vehicles->find(Company::findOrFail($data['company_id']), $data['registration']));
     }
 
-    public function scanVehicle(Request $request, AsaciVehicles $vehicles): RedirectResponse
-    {
-        $file = ['file', 'mimes:jpg,jpeg,png,pdf', 'max:10240'];
-        $data = $request->validate(
-            ['front' => ['required', ...$file], 'back' => ['nullable', ...$file], 'company_id' => $this->companyRule()],
-            ['front.required' => 'Joignez le recto de la carte grise.', 'mimes' => 'Le fichier doit être une image JPG, PNG ou un PDF.', 'max' => 'Le fichier ne doit pas dépasser 10 Mo.', 'company_id.required' => 'Choisissez d’abord la compagnie.'],
-        );
-
-        return $this->identified('front', fn (): array => $vehicles->scan(Company::findOrFail($data['company_id']), $request->file('front'), $request->file('back')));
-    }
-
     public function createVehicle(CreateVehicleRequest $request, AsaciVehicles $vehicles): RedirectResponse
     {
         return $this->identified('vehicle_form', fn (): array => $vehicles->create(Company::findOrFail($request->validated('company_id')), $request->validated()));

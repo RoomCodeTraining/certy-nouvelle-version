@@ -6,7 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Véhicule saisi à la main, quand ni l'immatriculation ni la carte grise ne l'identifient.
+ * Véhicule saisi à la main, quand l'immatriculation ne l'identifie pas.
  */
 class CreateVehicleRequest extends FormRequest
 {
