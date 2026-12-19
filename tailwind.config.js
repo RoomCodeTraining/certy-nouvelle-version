@@ -9,7 +9,7 @@ export default {
         extend: {
             fontFamily: {
                 sans: [
-                    "Outfit",
+                    "Geist",
                     "ui-sans-serif",
                     "system-ui",
                     "sans-serif",

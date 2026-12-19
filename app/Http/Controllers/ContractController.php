@@ -101,11 +101,13 @@ class ContractController extends Controller
 
         // S'assurer que les compagnies existent et sont activées localement.
         foreach ($codes as $code) {
+            // Le logo fourni par ASACI est gardé : les listes et le tableau de bord l'affichent sans rappeler l'API.
             Company::updateOrCreate(
                 ['code' => $code],
                 [
                     'name' => $codeToName[$code] ?? $code,
                     'is_active' => true,
+                    ...(isset($codeToLogoUrl[$code]) ? ['logo_path' => $codeToLogoUrl[$code]] : []),
                 ]
             );
         }
@@ -149,7 +151,7 @@ class ContractController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
-        $with = ['client:id,full_name,owner_id', 'client.owner:id,name', 'vehicle:id,registration_number,vehicle_brand_id,vehicle_model_id', 'vehicle.brand:id,name', 'vehicle.model:id,name', 'company:id,name'];
+        $with = ['client:id,full_name,owner_id', 'client.owner:id,name', 'vehicle:id,registration_number,vehicle_brand_id,vehicle_model_id', 'vehicle.brand:id,name', 'vehicle.model:id,name', 'company:id,name,logo_path'];
         if (Schema::hasColumn('contracts', 'parent_id')) {
             $with[] = 'parent:id';
         }

@@ -6,7 +6,7 @@
         <meta name="csrf-token" content="{{ csrf_token() }}">
         <title inertia>{{ config('app.name', 'Certy') }}</title>
         <link rel="preconnect" href="https://fonts.bunny.net">
-        <link href="https://fonts.bunny.net/css?family=outfit:400,500,600,700" rel="stylesheet">
+        <link href="https://fonts.bunny.net/css?family=geist:400,500,600,700|geist-mono:400,500" rel="stylesheet">
         @php
             $theme = config('app.theme', ['primary' => '#1e40af', 'secondary' => '#dc2626', 'accent' => '#84cc16']);
             $hexToRgb = function ($hex) {
@@ -27,7 +27,7 @@
         </script>
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
-    <body class="antialiased bg-slate-50 text-slate-900 font-sans">
+    <body class="antialiased bg-canvas text-slate-900 font-sans">
         @inertiaHead
         @inertia
     </body>

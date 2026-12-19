@@ -6,7 +6,7 @@ import { Link } from '@inertiajs/vue3';
  * columns: Array<{ key, label, type?, getValue?, href?, class?, cellClass? }>
  * rowKey: string | (row)=>string - default 'id'
  * emptyMessage: string
- * Slots: toolbar-left, toolbar-right, actions { row }, empty
+ * Slots: toolbar-left, toolbar-right, actions { row }, empty, cell-<key> { row } pour remplacer une cellule
  */
 const props = defineProps({
     data: {
@@ -78,11 +78,10 @@ function getRowClass(row) {
 </script>
 
 <template>
-    <div class="rounded-xl border border-slate-200 bg-white text-sm overflow-hidden">
-        <!-- Toolbar (Nuxt UI style): optionnel -->
+    <div class="bg-white text-[13px]">
         <div
             v-if="$slots['toolbar-left'] || $slots['toolbar-right']"
-            class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50/80"
+            class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-b border-slate-100"
         >
             <div class="flex items-center gap-3 min-w-0">
                 <slot name="toolbar-left" />
@@ -95,55 +94,53 @@ function getRowClass(row) {
         <div class="overflow-x-auto">
             <table class="w-full caption-bottom">
                 <thead>
-                    <tr class="border-b border-slate-200 bg-slate-50/50">
+                    <tr class="bg-slate-50/70 border-b border-slate-100">
                         <th
                             v-for="col in columns"
                             :key="col.key"
                             scope="col"
-                            class="h-11 px-3 text-left align-middle font-medium text-slate-600"
-                            :class="[col.class ?? '', col.sortKey && sortBaseUrl ? 'cursor-pointer select-none hover:text-slate-900 hover:bg-slate-100/80 rounded' : '']"
+                            class="h-10 px-3 first:pl-5 text-left align-middle text-xs font-medium text-slate-500 whitespace-nowrap"
+                            :class="col.class ?? ''"
+                            :aria-sort="isSorted(col) ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined"
                         >
                             <Link
                                 v-if="col.sortKey && sortBaseUrl"
                                 :href="buildSortUrl(col)"
-                                class="flex items-center gap-1"
+                                class="inline-flex items-center gap-1 hover:text-slate-900"
+                                :class="isSorted(col) ? 'text-slate-900' : ''"
                                 preserve-scroll
                             >
                                 {{ col.label }}
-                                <span v-if="isSorted(col)" class="text-slate-400" aria-hidden="true">
-                                    {{ sortOrder === 'asc' ? '↑' : '↓' }}
-                                </span>
+                                <span v-if="isSorted(col)" aria-hidden="true">{{ sortOrder === 'asc' ? '↑' : '↓' }}</span>
                             </Link>
                             <span v-else>{{ col.label }}</span>
                         </th>
-                        <th v-if="$slots.actions" scope="col" class="h-11 w-[1%] min-w-[7rem] px-3 text-right align-middle font-medium text-slate-600 whitespace-nowrap">
+                        <th v-if="$slots.actions" scope="col" class="h-10 w-[1%] pl-3 pr-4 text-right">
                             <span class="sr-only">Actions</span>
                         </th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-200/80">
+                <tbody class="divide-y divide-slate-100">
                     <tr
                         v-for="row in data"
                         :key="getRowKey(row)"
-                        :class="['border-b border-slate-200/80 transition-colors hover:bg-slate-50/50', getRowClass(row)]"
+                        :class="['transition-colors hover:bg-slate-50/70', getRowClass(row)]"
                     >
                         <td
                             v-for="col in columns"
                             :key="col.key"
-                            class="px-3 py-4 align-middle"
+                            class="px-3 first:pl-5 py-3 align-middle"
                             :class="col.cellClass ?? ''"
                         >
-                            <template v-if="col.type === 'link' && col.href && col.href(row)">
-                                <Link
-                                    :href="col.href(row)"
-                                    class="font-medium text-slate-900 hover:underline underline-offset-4"
-                                >
+                            <slot v-if="$slots[`cell-${col.key}`]" :name="`cell-${col.key}`" :row="row" />
+                            <template v-else-if="col.type === 'link' && col.href && col.href(row)">
+                                <Link :href="col.href(row)" class="font-medium text-slate-900 hover:underline underline-offset-4">
                                     {{ getCellValue(row, col) }}
                                 </Link>
                             </template>
                             <template v-else-if="col.type === 'badge'">
                                 <span
-                                    class="inline-flex items-center shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap"
+                                    class="inline-flex items-center shrink-0 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap"
                                     :class="getBadgeClass(row, col)"
                                 >
                                     {{ getCellValue(row, col) }}
@@ -154,7 +151,7 @@ function getRowClass(row) {
                                     v-if="getCellValue(row, col)"
                                     :src="getCellValue(row, col)"
                                     :alt="getImageAlt(row, col)"
-                                    class="h-8 w-8 rounded object-contain bg-slate-50 border border-slate-100"
+                                    class="h-8 w-8 rounded-lg object-contain bg-white shadow-[inset_0_0_0_1px_rgba(0,0,0,0.07)]"
                                 />
                                 <span v-else class="text-slate-400">—</span>
                             </template>
@@ -162,7 +159,7 @@ function getRowClass(row) {
                                 <span class="text-slate-700">{{ getCellValue(row, col) }}</span>
                             </template>
                         </td>
-                        <td v-if="$slots.actions" class="px-3 py-4 align-middle text-right whitespace-nowrap">
+                        <td v-if="$slots.actions" class="pl-3 pr-4 py-3 align-middle text-right whitespace-nowrap">
                             <div class="flex items-center justify-end gap-0.5">
                                 <slot name="actions" :row="row" />
                             </div>
@@ -172,10 +169,7 @@ function getRowClass(row) {
             </table>
         </div>
 
-        <div
-            v-if="!data.length"
-            class="flex flex-col items-center justify-center px-4 py-12 text-center text-sm text-slate-500"
-        >
+        <div v-if="!data.length" class="flex flex-col items-center justify-center px-4 py-12 text-center text-sm text-slate-500">
             <slot name="empty">
                 {{ emptyMessage }}
             </slot>

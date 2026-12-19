@@ -2,28 +2,31 @@
 import { ref, computed, defineAsyncComponent, onMounted } from "vue";
 import { Link, usePage } from "@inertiajs/vue3";
 import DashboardLayout from "@/Layouts/DashboardLayout.vue";
-import PageHeader from "@/Components/PageHeader.vue";
-const DashboardCharts = defineAsyncComponent(
-    () => import("@/Components/DashboardCharts.vue"),
-);
-import SkeletonKpi from "@/Components/SkeletonKpi.vue";
 import ChartSkeleton from "@/Components/ChartSkeleton.vue";
 import EmptyState from "@/Components/EmptyState.vue";
+import Icon from "@/Components/Icon.vue";
+import AreaChart from "@/Components/AreaChart.vue";
+import CompanyLogo from "@/Components/CompanyLogo.vue";
+import StatusDot from "@/Components/StatusDot.vue";
 import { useStatistics } from "@/Composables/useStatistics";
 import { formatDate } from "@/utils/formatDate";
 import { expiresSoon } from "@/utils/expiresSoon";
+import { primaryButton } from "@/utils/asaci";
 import { route } from "@/route";
+
+const DashboardCharts = defineAsyncComponent(() => import("@/Components/DashboardCharts.vue"));
 
 const props = defineProps({
     recentContracts: { type: Array, default: () => [] },
     contractsExpiringSoon: { type: Array, default: () => [] },
+    todo: {
+        type: Object,
+        default: () => ({ to_validate: 0, awaiting_payment: 0, failed_payment: 0, expiring: 0 }),
+    },
     showProductionExportHint: { type: Boolean, default: false },
 });
 
 const page = usePage();
-
-const breadcrumbs = [{ label: "Tableau de bord" }];
-
 const viewMode = ref("ensemble"); // 'ensemble' | 'detaillé'
 
 const {
@@ -39,231 +42,221 @@ const {
     error,
 } = useStatistics();
 
-function formatXOF(value) {
-    return (
-        new Intl.NumberFormat("fr-FR", {
-            style: "decimal",
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0,
-        }).format(value) + " F CFA"
-    );
-}
+const firstName = computed(() => (page.props.auth?.user?.name || "").split(" ")[0]);
 
-const statusLabels = {
-    draft: "En attente",
-    validated: "Validé",
-    active: "Actif",
-    cancelled: "Annulé",
-    expired: "Expiré",
-};
-function statusLabel(status) {
-    return status && statusLabels[status]
-        ? statusLabels[status]
-        : (status ?? "—");
-}
-function statusBadgeClass(status) {
-    const s = String(status ?? "").toLowerCase();
-    if (["active", "validated"].includes(s))
-        return "bg-emerald-100 text-emerald-800";
-    if (["cancelled", "expired"].includes(s)) return "bg-red-100 text-red-800";
-    return "bg-amber-100 text-amber-800";
-}
-
-const canViewProduction = computed(
-    () => page.props.auth?.user?.can_view_production ?? false,
-);
-
-const PRODUCTION_HINT_STORAGE_KEY =
-    "dashboard:production-report-hint-dismissed";
-const isProductionHintDismissed = ref(false);
-
-onMounted(() => {
-    if (typeof window !== "undefined") {
-        try {
-            const stored = window.localStorage.getItem(
-                PRODUCTION_HINT_STORAGE_KEY,
-            );
-            isProductionHintDismissed.value = stored === "1";
-        } catch (_) {
-            isProductionHintDismissed.value = false;
-        }
+/** 1 870 000 → « 1,87 M » ; en dessous du million, le montant entier. */
+function compact(value) {
+    const n = Number(value) || 0;
+    if (Math.abs(n) >= 1_000_000) {
+        return `${(n / 1_000_000).toLocaleString("fr-FR", { maximumFractionDigits: n >= 100_000_000 ? 1 : 2 })} M`;
     }
+    return n.toLocaleString("fr-FR");
+}
+const fcfa = (value) => `${Number(value || 0).toLocaleString("fr-FR")} FCFA`;
+
+const yearTotal = computed(() => chartRevenusParMois.value.reduce((sum, v) => sum + Number(v || 0), 0));
+/** Évolution du dernier mois par rapport au précédent ; rien si le mois précédent est vide. */
+const monthTrend = computed(() => {
+    const values = chartRevenusParMois.value;
+    if (values.length < 2) return null;
+    const [previous, current] = values.slice(-2).map(Number);
+    if (!previous) return null;
+    return ((current - previous) / previous) * 100;
 });
 
-const showProductionHint = computed(
-    () =>
-        canViewProduction.value &&
-        props.showProductionExportHint &&
-        !isProductionHintDismissed.value,
-);
+const todoItems = computed(() => [
+    {
+        key: "awaiting_payment",
+        label: "Paiements en attente",
+        hint: "Liens envoyés, pas encore payés",
+        icon: "card",
+        tone: "bg-amber-50 text-amber-700",
+        href: "/encaissements?tab=pending",
+    },
+    {
+        key: "expiring",
+        label: "Échéances à 7 jours",
+        hint: "À renouveler avec le client",
+        icon: "calendar",
+        tone: "bg-sky-50 text-sky-700",
+        href: "#echeances",
+    },
+    {
+        key: "failed_payment",
+        label: "Paiements échoués",
+        hint: "Un nouveau lien est à générer",
+        icon: "alert",
+        tone: "bg-red-50 text-red-700",
+        href: "/asaci-requests",
+    },
+    {
+        key: "to_validate",
+        label: "Propositions à valider",
+        hint: "Prime calculée par ASACI",
+        icon: "file",
+        tone: "bg-slate-100 text-slate-700",
+        href: "/asaci-requests",
+    },
+]);
+const todoTotal = computed(() => todoItems.value.reduce((sum, item) => sum + (props.todo[item.key] || 0), 0));
 
+const summary = computed(() => {
+    const parts = [];
+    if (props.todo.expiring) {
+        parts.push(`${props.todo.expiring} contrat${props.todo.expiring > 1 ? "s arrivent" : " arrive"} à échéance`);
+    }
+    if (props.todo.awaiting_payment) {
+        parts.push(
+            `${props.todo.awaiting_payment} client${props.todo.awaiting_payment > 1 ? "s doivent" : " doit"} encore payer`,
+        );
+    }
+    return parts.length ? `Cette semaine : ${parts.join(" et ")}.` : "Rien d'urgent cette semaine.";
+});
+
+const statusMap = {
+    draft: ["En attente", "wait"],
+    validated: ["Validé", "ok"],
+    active: ["Actif", "ok"],
+    suspended: ["Suspendu", "wait"],
+    cancelled: ["Annulé", "bad"],
+    expired: ["Expiré", "off"],
+};
+const status = (value) => statusMap[value] ?? [value ?? "—", "off"];
+
+const avatarTones = [
+    "bg-violet-100 text-violet-700",
+    "bg-pink-100 text-pink-700",
+    "bg-sky-100 text-sky-700",
+    "bg-amber-100 text-amber-800",
+    "bg-emerald-100 text-emerald-700",
+    "bg-rose-100 text-rose-700",
+    "bg-indigo-100 text-indigo-700",
+];
+function initials(name) {
+    return (name || "?")
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0])
+        .join("")
+        .toUpperCase();
+}
+function avatarTone(name) {
+    const hash = [...(name || "")].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+    return avatarTones[hash % avatarTones.length];
+}
+/** « Toyota Yaris, AB 123 CD 01 » → [« Toyota Yaris », « AB 123 CD 01 »]. */
+function vehicleParts(vehicle) {
+    if (!vehicle || vehicle === "—") return ["", ""];
+    const parts = vehicle.split(", ");
+    return parts.length > 1 ? [parts.slice(0, -1).join(", "), parts.at(-1)] : ["", parts[0]];
+}
+
+const PRODUCTION_HINT_STORAGE_KEY = "dashboard:production-report-hint-dismissed";
+const isProductionHintDismissed = ref(false);
+onMounted(() => {
+    try {
+        isProductionHintDismissed.value = window.localStorage.getItem(PRODUCTION_HINT_STORAGE_KEY) === "1";
+    } catch (_) {
+        isProductionHintDismissed.value = false;
+    }
+});
+const canViewProduction = computed(() => page.props.auth?.user?.can_view_production ?? false);
+const showProductionHint = computed(
+    () => canViewProduction.value && props.showProductionExportHint && !isProductionHintDismissed.value,
+);
 function dismissProductionHint() {
     isProductionHintDismissed.value = true;
-    if (typeof window !== "undefined") {
-        try {
-            window.localStorage.setItem(PRODUCTION_HINT_STORAGE_KEY, "1");
-        } catch (_) {
-            // ignore
-        }
+    try {
+        window.localStorage.setItem(PRODUCTION_HINT_STORAGE_KEY, "1");
+    } catch (_) {
+        // ignore
     }
 }
+
+// Les quatre plus proches d'abord ; le reste se déplie.
+const showAllExpiring = ref(false);
+const visibleExpiring = computed(() =>
+    showAllExpiring.value ? props.contractsExpiringSoon : props.contractsExpiringSoon.slice(0, 4),
+);
+
+const card = "rounded-2xl bg-white shadow-[0_0_0_1px_var(--color-slate-200)]";
 </script>
 
 <template>
     <DashboardLayout>
         <template #header>
-            <PageHeader :breadcrumbs="breadcrumbs" title="Tableau de bord" />
+            <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+                <div class="min-w-0">
+                    <h1 class="text-[28px] sm:text-[30px] leading-tight font-semibold tracking-[-0.035em]">
+                        Bonjour{{ firstName ? `, ${firstName}` : "" }}
+                    </h1>
+                    <p class="mt-1.5 text-[15px] text-slate-600">{{ summary }}</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <div role="tablist" aria-label="Affichage" class="inline-flex p-[3px] rounded-[11px] bg-slate-100">
+                        <button
+                            v-for="mode in [
+                                ['ensemble', 'Vue d\'ensemble'],
+                                ['detaillé', 'Analytique'],
+                            ]"
+                            :key="mode[0]"
+                            type="button"
+                            role="tab"
+                            :aria-selected="viewMode === mode[0] ? 'true' : 'false'"
+                            class="h-[30px] px-3 rounded-lg text-[13px] transition-colors"
+                            :class="
+                                viewMode === mode[0]
+                                    ? 'bg-white text-slate-900 font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08),0_0_0_1px_rgba(0,0,0,0.04)]'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            "
+                            @click="viewMode = mode[0]"
+                        >
+                            {{ mode[1] }}
+                        </button>
+                    </div>
+                    <Link :href="route('contracts.create')" :class="primaryButton">
+                        <Icon name="plus" :stroke="2" />
+                        Nouvelle affaire
+                    </Link>
+                </div>
+            </div>
         </template>
 
-        <div class="flex-1 min-h-full flex flex-col w-full min-w-0">
-            <!-- Onglets Vue ensemble / Vue analytique -->
-            <div class="flex border-b border-slate-200 mb-4 sm:mb-6">
-                <button
-                    type="button"
-                    :class="[
-                        'px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors',
-                        viewMode === 'ensemble'
-                            ? 'border-slate-900 text-slate-900'
-                            : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300',
-                    ]"
-                    @click="viewMode = 'ensemble'"
-                >
-                    Vue ensemble
-                </button>
-                <button
-                    type="button"
-                    :class="[
-                        'px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors',
-                        viewMode === 'detaillé'
-                            ? 'border-slate-900 text-slate-900'
-                            : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300',
-                    ]"
-                    @click="viewMode = 'detaillé'"
-                >
-                    Vue analytique
-                </button>
-            </div>
+        <div class="flex flex-col gap-6 sm:gap-7">
+            <p v-if="error" class="rounded-xl bg-amber-50 text-amber-800 px-4 py-3 text-sm">{{ error }}</p>
 
-            <!-- Message d'erreur -->
-            <div
-                v-if="error"
-                class="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 p-3 sm:p-4 mb-4 sm:mb-3 text-sm"
-            >
-                {{ error }}
-            </div>
-
-            <!-- Bandeau info : nouveau rapport de production (root uniquement) -->
             <div
                 v-if="showProductionHint && viewMode === 'ensemble'"
-                class="rounded-xl border border-sky-200 bg-sky-50 text-sky-900 p-3 sm:p-4 mb-4 sm:mb-6 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                class="flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl bg-slate-50 px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--color-slate-200)]"
             >
-                <div class="flex items-start gap-3">
-                    <div
-                        class="mt-0.5 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-sky-100 text-sky-600 shrink-0"
-                        aria-hidden="true"
-                    >
-                        <svg
-                            class="w-4 h-4"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18 9 9 0 000-18z"
-                            />
-                        </svg>
-                    </div>
-                    <div class="space-y-1">
-                        <p class="text-sm font-semibold">
-                            Nouveau rapport de production contrats
-                        </p>
-                        <p class="text-xs sm:text-sm text-sky-800/90">
-                            Consultez, exportez en Excel et analysez la
-                            production de contrats par utilisateur, type de
-                            véhicule et réductions appliquées (détail par
-                            contrat compris).
-                        </p>
-                    </div>
+                <span class="w-9 h-9 shrink-0 rounded-[10px] bg-white text-slate-700 grid place-items-center shadow-[0_0_0_1px_var(--color-slate-200)]">
+                    <Icon name="bars" />
+                </span>
+                <div class="flex-1 min-w-0">
+                    <p class="text-sm font-medium">Nouveau : le rapport de production</p>
+                    <p class="text-[13px] text-slate-600">
+                        La production par utilisateur, par type de véhicule et par réduction, exportable en Excel.
+                    </p>
                 </div>
-                <div class="flex items-center gap-2 sm:shrink-0">
+                <div class="flex items-center gap-1">
                     <Link
                         :href="route('reports.production.index')"
-                        class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs sm:text-sm font-medium text-white hover:bg-sky-700"
+                        class="h-8 px-3 inline-flex items-center rounded-lg text-[13px] font-medium text-slate-900 hover:bg-white"
+                        >Voir le rapport</Link
                     >
-                        Découvrir le rapport
-                    </Link>
                     <button
                         type="button"
-                        class="inline-flex items-center justify-center rounded-lg px-3 py-2 text-xs sm:text-sm font-medium text-sky-700 hover:bg-sky-100"
+                        class="h-8 px-3 rounded-lg text-[13px] text-slate-500 hover:text-slate-900 hover:bg-white"
                         @click="dismissProductionHint"
                     >
-                        Ne plus afficher
+                        Masquer
                     </button>
                 </div>
             </div>
 
-            <!-- KPIs (Vue ensemble uniquement) -->
-            <div
-                v-if="viewMode === 'ensemble'"
-                class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-4 sm:mb-6"
-            >
-                <template v-if="loading">
-                    <SkeletonKpi label="Revenus totaux générés" />
-                    <SkeletonKpi label="Total des contrats" />
-                    <SkeletonKpi label="Total des clients" />
-                    <SkeletonKpi label="Total des véhicules" />
-                </template>
-                <template v-else>
-                    <div
-                        class="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
-                    >
-                        <p class="text-sm text-slate-500 mb-0.5">
-                            Revenus totaux générés
-                        </p>
-                        <p
-                            class="text-xl font-semibold text-slate-900 tabular-nums whitespace-nowrap"
-                        >
-                            {{ formatXOF(revenusTotaux) }}
-                        </p>
-                    </div>
-                    <div
-                        class="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
-                    >
-                        <p class="text-sm text-slate-500 mb-0.5">
-                            Total des contrats
-                        </p>
-                        <p class="text-xl font-semibold text-slate-900">
-                            {{ contratsActifs }}
-                        </p>
-                    </div>
-                    <div
-                        class="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
-                    >
-                        <p class="text-sm text-slate-500 mb-0.5">
-                            Total des clients
-                        </p>
-                        <p class="text-xl font-semibold text-slate-900">
-                            {{ clients }}
-                        </p>
-                    </div>
-                    <div
-                        class="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
-                    >
-                        <p class="text-sm text-slate-500 mb-0.5">
-                            Total des véhicules
-                        </p>
-                        <p class="text-xl font-semibold text-slate-900">
-                            {{ vehicules }}
-                        </p>
-                    </div>
-                </template>
-            </div>
-
-            <!-- Graphiques (uniquement en Vue analytique) -->
-            <div v-if="viewMode === 'detaillé'" class="mb-4 sm:mb-6">
+            <!-- Vue analytique : les graphiques détaillés -->
+            <template v-if="viewMode === 'detaillé'">
                 <ChartSkeleton v-if="loading" />
                 <DashboardCharts
                     v-else-if="!error"
@@ -273,343 +266,239 @@ function dismissProductionHint() {
                     :revenus-par-mois="chartRevenusParMois"
                     mode="full"
                 />
-            </div>
+            </template>
 
-            <!-- Actions rapides (Vue ensemble uniquement) -->
-            <div
-                v-if="viewMode === 'ensemble'"
-                class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 sm:p-6 md:p-8 mb-4 sm:mb-6"
-            >
-                <div class="flex flex-col gap-4">
-                    <div>
-                        <h2
-                            class="text-base sm:text-lg font-semibold text-slate-900"
+            <template v-else>
+                <section class="flex flex-wrap gap-4">
+                    <!-- Primes encaissées sur 12 mois -->
+                    <div :class="card" class="flex-[2_1_520px] min-w-0 px-5 sm:px-6 pt-5 pb-4">
+                        <p class="text-[13px] text-slate-600">Primes TTC · 12 derniers mois</p>
+                        <template v-if="loading">
+                            <div class="mt-3 h-10 w-48 rounded-lg bg-slate-100 animate-pulse" />
+                            <div class="mt-6 h-[200px] rounded-xl bg-slate-50 animate-pulse" />
+                        </template>
+                        <template v-else>
+                            <p class="mt-2 text-[34px] sm:text-[38px] leading-none font-semibold tracking-[-0.035em] tabular-nums">
+                                {{ compact(yearTotal) }}
+                                <span class="text-base font-medium text-slate-400 tracking-normal">FCFA</span>
+                            </p>
+                            <p class="mt-2.5 text-[13px] text-slate-600">
+                                <template v-if="monthTrend !== null">
+                                    <span
+                                        class="font-medium"
+                                        :class="monthTrend >= 0 ? 'text-brand-primary' : 'text-red-600'"
+                                        >{{ monthTrend >= 0 ? "↑" : "↓" }}
+                                        {{ Math.abs(monthTrend).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) }} %</span
+                                    >
+                                    ce mois-ci par rapport au précédent
+                                </template>
+                                <template v-else>Contrats validés et actifs, par mois de création</template>
+                            </p>
+                            <AreaChart
+                                class="mt-5"
+                                :labels="chartLabels"
+                                :values="chartRevenusParMois"
+                                :format="fcfa"
+                                caption="Primes TTC par mois"
+                            />
+                        </template>
+                    </div>
+
+                    <!-- À traiter -->
+                    <div :class="card" class="flex-[1_1_300px] min-w-0 px-2.5 pt-4 pb-2.5 flex flex-col">
+                        <div class="flex items-baseline justify-between px-3 pb-2">
+                            <h2 class="text-[15px] font-semibold">À traiter</h2>
+                            <span class="text-xs text-slate-500">
+                                {{ todoTotal ? `${todoTotal} élément${todoTotal > 1 ? "s" : ""}` : "Tout est à jour" }}
+                            </span>
+                        </div>
+                        <component
+                            :is="item.href.startsWith('#') ? 'a' : Link"
+                            v-for="item in todoItems"
+                            :key="item.key"
+                            :href="item.href"
+                            class="group flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors"
                         >
-                            Actions rapides
-                        </h2>
-                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-                            Accédez rapidement aux fonctionnalités principales
+                            <span class="w-9 h-9 shrink-0 rounded-[10px] grid place-items-center" :class="item.tone">
+                                <Icon :name="item.icon" :size="17" />
+                            </span>
+                            <span class="flex-1 min-w-0">
+                                <span class="block text-sm font-medium">{{ item.label }}</span>
+                                <span class="block text-xs text-slate-500">{{ item.hint }}</span>
+                            </span>
+                            <span
+                                class="text-[15px] font-semibold tabular-nums"
+                                :class="todo[item.key] ? 'text-slate-900' : 'text-slate-300'"
+                                >{{ todo[item.key] || 0 }}</span
+                            >
+                            <Icon name="chevronRight" :size="14" class="text-slate-300 group-hover:text-slate-500" />
+                        </component>
+                    </div>
+                </section>
+
+                <!-- Chiffres clés -->
+                <section
+                    aria-label="Chiffres clés"
+                    :class="card"
+                    class="grid grid-cols-2 lg:grid-cols-4 overflow-hidden [&>div]:border-slate-100 [&>div:nth-child(odd)]:border-r lg:[&>div:not(:last-child)]:border-r [&>div:nth-child(-n+2)]:border-b lg:[&>div]:border-b-0"
+                >
+                    <div v-for="kpi in [
+                            ['Contrats validés', contratsActifs, null],
+                            ['Clients', clients, null],
+                            ['Véhicules', vehicules, null],
+                            ['Primes TTC cumulées', compact(revenusTotaux), 'FCFA'],
+                        ]"
+                        :key="kpi[0]"
+                        class="px-5 py-4 sm:px-6 sm:py-5"
+                    >
+                        <p class="text-[13px] text-slate-600">{{ kpi[0] }}</p>
+                        <div v-if="loading" class="mt-2.5 h-7 w-20 rounded-md bg-slate-100 animate-pulse" />
+                        <p v-else class="mt-2 text-2xl font-semibold tracking-[-0.03em] tabular-nums">
+                            {{ typeof kpi[1] === "number" ? kpi[1].toLocaleString("fr-FR") : kpi[1] }}
+                            <span v-if="kpi[2]" class="text-xs font-medium text-slate-400 tracking-normal">{{ kpi[2] }}</span>
                         </p>
                     </div>
-                    <!-- Mobile : boutons en colonne, pleine largeur, zone de touch 44px -->
-                    <div
-                        class="grid grid-cols-1 sm:flex sm:flex-wrap sm:gap-3 gap-2"
-                    >
-                        <Link
-                            :href="route('contracts.create')"
-                            class="inline-flex items-center justify-center gap-2.5 px-4 py-3.5 sm:py-2.5 bg-sky-600 text-white text-sm font-medium rounded-xl sm:rounded-lg hover:bg-sky-700 active:bg-sky-800 transition-colors min-h-[44px] sm:min-h-0"
+                </section>
+
+                <!-- Échéances à 7 jours -->
+                <section v-if="contractsExpiringSoon.length" id="echeances" class="flex flex-col gap-3 scroll-mt-6">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <h2 class="text-[15px] font-semibold">
+                            Échéances à 7 jours
+                            <span class="ml-1 font-normal text-slate-500 tabular-nums">{{ todo.expiring }}</span>
+                        </h2>
+                        <button
+                            v-if="contractsExpiringSoon.length > 4"
+                            type="button"
+                            class="text-[13px] text-slate-600 hover:text-slate-900"
+                            :aria-expanded="showAllExpiring ? 'true' : 'false'"
+                            @click="showAllExpiring = !showAllExpiring"
                         >
-                            <svg
-                                class="w-5 h-5 shrink-0"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                                />
-                            </svg>
-                            Nouveau contrat
-                        </Link>
+                            {{ showAllExpiring ? "Réduire" : `Voir les ${contractsExpiringSoon.length} plus proches` }}
+                        </button>
+                    </div>
+                    <div class="grid gap-3 grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
                         <Link
-                            :href="route('clients.create')"
-                            class="inline-flex items-center justify-center gap-2.5 px-4 py-3.5 sm:py-2.5 border border-slate-200 bg-white text-slate-700 text-sm font-medium rounded-xl sm:rounded-lg hover:bg-slate-50 active:bg-slate-100 transition-colors min-h-[44px] sm:min-h-0"
+                            v-for="row in visibleExpiring"
+                            :key="row.id"
+                            :href="route('contracts.show', row.id)"
+                            :class="card"
+                            class="flex items-center gap-3 p-4 hover:shadow-[0_0_0_1px_var(--color-slate-300)] transition-shadow"
                         >
-                            <svg
-                                class="w-5 h-5 shrink-0"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                                />
-                            </svg>
-                            Nouveau client
-                        </Link>
-                        <Link
-                            :href="route('vehicles.create')"
-                            class="inline-flex items-center justify-center gap-2.5 px-4 py-3.5 sm:py-2.5 border border-slate-200 bg-white text-slate-700 text-sm font-medium rounded-xl sm:rounded-lg hover:bg-slate-50 active:bg-slate-100 transition-colors min-h-[44px] sm:min-h-0"
-                        >
-                            <svg
-                                class="w-5 h-5 shrink-0"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
-                                />
-                            </svg>
-                            Nouveau véhicule
+                            <span class="w-10 h-10 shrink-0 rounded-[10px] bg-sky-50 text-sky-700 grid place-items-center">
+                                <Icon name="calendar" :size="17" />
+                            </span>
+                            <span class="flex-1 min-w-0">
+                                <span class="block text-sm font-medium truncate">{{ row.client }}</span>
+                                <span class="block text-xs text-slate-500 truncate">{{ row.vehicle }}</span>
+                            </span>
+                            <span class="text-xs text-slate-500 whitespace-nowrap">{{ formatDate(row.end_date) }}</span>
                         </Link>
                     </div>
-                </div>
-            </div>
+                </section>
 
-            <!-- Contrats à échéance proche (7 jours) -->
-            <div
-                v-if="viewMode === 'ensemble' && props.contractsExpiringSoon?.length > 0"
-                class="rounded-xl border border-amber-200 bg-amber-50 overflow-hidden mb-4 sm:mb-6"
-            >
-                <div class="p-3 sm:p-4 md:p-6 border-b border-amber-200/80">
-                    <h2 class="text-base sm:text-lg font-semibold text-amber-900">
-                        Contrats à échéance proche
-                    </h2>
-                    <p class="text-xs sm:text-sm text-amber-700/90 mt-0.5">
-                        {{ props.contractsExpiringSoon.length }} contrat(s) arrive(nt) à expiration dans les 7 prochains jours
-                    </p>
-                </div>
-                <div class="divide-y divide-amber-200/60">
-                    <Link
-                        v-for="row in props.contractsExpiringSoon"
-                        :key="row.id"
-                        :href="route('contracts.show', row.id)"
-                        class="block p-4 hover:bg-amber-100/50 transition-colors"
-                    >
-                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                            <div class="min-w-0">
-                                <p class="font-mono text-sm font-medium text-slate-900">{{ row.reference ?? "—" }}</p>
-                                <p class="text-sm text-slate-700 truncate">{{ row.client }}</p>
-                                <p class="text-xs text-slate-500">{{ row.vehicle }}</p>
-                            </div>
-                            <div class="flex items-center gap-3 shrink-0">
-                                <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-medium bg-amber-200 text-amber-900">
-                                    Échéance : {{ formatDate(row.end_date) }}
-                                </span>
-                                <span class="text-amber-600">→</span>
-                            </div>
-                        </div>
-                    </Link>
-                </div>
-            </div>
+                <!-- Derniers contrats -->
+                <section class="flex flex-col gap-3">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <h2 class="text-[15px] font-semibold">Derniers contrats</h2>
+                        <Link href="/contracts" class="text-[13px] text-slate-600 hover:text-slate-900">Tout voir →</Link>
+                    </div>
 
-            <!-- Contrats récents (Vue ensemble uniquement) -->
-            <div
-                v-if="viewMode === 'ensemble'"
-                class="rounded-xl border border-slate-200 bg-white overflow-hidden mb-4 sm:mb-6"
-            >
-                <div class="p-3 sm:p-4 md:p-6 border-b border-slate-200">
-                    <h2
-                        class="text-base sm:text-lg font-semibold text-slate-900"
-                    >
-                        Contrats récents
-                    </h2>
-                    <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-                        15 derniers contrats
-                    </p>
-                </div>
+                    <div :class="card" class="overflow-hidden">
+                        <EmptyState
+                            v-if="recentContracts.length === 0"
+                            title="Aucun contrat"
+                            description="Vos contrats apparaîtront ici dès la première affaire émise."
+                            cta-label="Nouvelle affaire"
+                            :cta-href="route('contracts.create')"
+                            icon="credit"
+                        />
 
-                <!-- Mobile : liste en cartes -->
-                <div class="md:hidden divide-y divide-slate-100">
-                    <Link
-                        v-for="row in props.recentContracts"
-                        :key="row.id"
-                        :href="route('contracts.show', row.id)"
-                        :class="['block p-4 transition-colors', expiresSoon(row.end_date, row.status) ? 'bg-amber-50/80 border-l-4 border-amber-400' : 'active:bg-slate-50/80']"
-                    >
-                        <div class="flex items-start justify-between gap-3">
-                            <div class="min-w-0 flex-1">
-                                <p
-                                    class="font-mono text-sm font-medium text-slate-900"
-                                >
-                                    {{ row.reference ?? "—" }}
-                                </p>
-                                <p class="text-xs text-slate-500 mt-0.5">
-                                    {{ formatDate(row.created_at) }}
-                                    <span v-if="expiresSoon(row.end_date, row.status)" class="ml-2 inline-flex px-1.5 py-0.5 rounded text-amber-700 bg-amber-200/80 font-medium">Échéance {{ formatDate(row.end_date) }}</span>
-                                </p>
-                                <p class="text-sm text-slate-700 mt-1 truncate">
-                                    {{ row.client }}
-                                </p>
-                                <p class="text-xs text-slate-500 mt-0.5">
-                                    {{ row.vehicle }}
-                                </p>
-                            </div>
-                            <div
-                                class="flex flex-col items-end gap-1.5 shrink-0 text-right tabular-nums"
-                            >
-                                <span
-                                    :class="[
-                                        'inline-flex px-2.5 py-1 rounded-full text-xs font-medium',
-                                        statusBadgeClass(row.status),
-                                    ]"
-                                >
-                                    {{ statusLabel(row.status) }}
-                                </span>
-                                <p
-                                    v-if="row.prime_nette != null"
-                                    class="text-xs text-slate-600"
-                                >
-                                    Nette : {{ formatXOF(row.prime_nette) }}
-                                </p>
-                                <p class="text-sm font-medium text-slate-900">
-                                    {{
-                                        row.prime_ttc != null
-                                            ? formatXOF(row.prime_ttc) +
-                                              " (TTC)"
-                                            : "—"
-                                    }}
-                                </p>
-                            </div>
-                        </div>
-                    </Link>
-                    <EmptyState
-                        v-if="props.recentContracts.length === 0"
-                        title="Aucun contrat"
-                        description="Commencez par créer votre premier contrat pour le voir apparaître ici."
-                        cta-label="Créer un contrat"
-                        :cta-href="route('contracts.create')"
-                        icon="credit"
-                    />
-                </div>
-
-                <!-- Desktop : tableau -->
-                <div class="hidden md:block overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead class="bg-slate-50 border-b border-slate-200">
-                            <tr>
-                                <th
-                                    class="text-left py-3 px-4 font-medium text-slate-600"
-                                >
-                                    Date
-                                </th>
-                                <th
-                                    class="text-left py-3 px-4 font-medium text-slate-600"
-                                >
-                                    Référence
-                                </th>
-                                <th
-                                    class="text-left py-3 px-4 font-medium text-slate-600"
-                                >
-                                    Client
-                                </th>
-                                <th
-                                    class="text-left py-3 px-4 font-medium text-slate-600"
-                                >
-                                    Véhicule
-                                </th>
-                                <th
-                                    class="text-right py-3 px-4 font-medium text-slate-600"
-                                >
-                                    Prime nette
-                                </th>
-                                <th
-                                    class="text-right py-3 px-4 font-medium text-slate-600"
-                                >
-                                    Prime TTC
-                                </th>
-                                <th
-                                    class="text-left py-3 px-4 font-medium text-slate-600"
-                                >
-                                    Statut
-                                </th>
-                                <th
-                                    class="text-right py-3 px-4 font-medium text-slate-600"
-                                >
-                                    Actions
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr
-                                v-for="row in props.recentContracts"
-                                :key="row.id"
-                                :class="['border-b border-slate-100 hover:bg-slate-50/50', expiresSoon(row.end_date, row.status) ? 'bg-amber-50/80' : '']"
-                            >
-                                <td class="py-3 px-4 text-slate-700">
-                                    {{ formatDate(row.created_at) }}
-                                    <span v-if="expiresSoon(row.end_date, row.status)" class="block text-xs text-amber-700 font-medium mt-0.5">Échéance {{ formatDate(row.end_date) }}</span>
-                                </td>
-                                <td class="py-3 px-4 font-mono text-slate-900">
-                                    {{ row.reference ?? "—" }}
-                                </td>
-                                <td class="py-3 px-4 text-slate-900">
-                                    {{ row.client }}
-                                </td>
-                                <td class="py-3 px-4 text-slate-700">
-                                    {{ row.vehicle }}
-                                </td>
-                                <td
-                                    class="py-3 px-4 text-right tabular-nums text-slate-700"
-                                >
-                                    {{
-                                        row.prime_nette != null
-                                            ? formatXOF(row.prime_nette)
-                                            : "—"
-                                    }}
-                                </td>
-                                <td
-                                    class="py-3 px-4 text-right tabular-nums text-slate-900 font-medium"
-                                >
-                                    {{
-                                        row.prime_ttc != null
-                                            ? formatXOF(row.prime_ttc)
-                                            : "—"
-                                    }}
-                                </td>
-                                <td class="py-3 px-4">
+                        <!-- Mobile : une carte par contrat -->
+                        <ul v-else class="md:hidden divide-y divide-slate-100">
+                            <li v-for="row in recentContracts" :key="row.id">
+                                <Link :href="route('contracts.show', row.id)" class="flex items-start gap-3 p-4 active:bg-slate-50">
                                     <span
-                                        :class="[
-                                            'inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium',
-                                            statusBadgeClass(row.status),
-                                        ]"
+                                        class="w-8 h-8 shrink-0 rounded-full grid place-items-center text-[11px] font-semibold"
+                                        :class="avatarTone(row.client)"
+                                        >{{ initials(row.client) }}</span
                                     >
-                                        {{ statusLabel(row.status) }}
+                                    <span class="flex-1 min-w-0">
+                                        <span class="block text-sm font-medium truncate">{{ row.client }}</span>
+                                        <span class="block text-xs text-slate-500 truncate">{{ row.vehicle }}</span>
+                                        <span class="mt-1.5 flex items-center gap-2">
+                                            <StatusDot :label="status(row.status)[0]" :tone="status(row.status)[1]" />
+                                            <span v-if="expiresSoon(row.end_date, row.status)" class="text-xs text-amber-700"
+                                                >Échéance {{ formatDate(row.end_date) }}</span
+                                            >
+                                        </span>
                                     </span>
-                                </td>
-                                <td class="py-3 px-4 text-right">
-                                    <Link
-                                        :href="route('contracts.show', row.id)"
-                                        class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                                        title="Voir le contrat"
-                                    >
-                                        <svg
-                                            class="w-5 h-5"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            viewBox="0 0 24 24"
-                                        >
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="2"
-                                                d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                                            />
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="2"
-                                                d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                                            />
-                                        </svg>
-                                    </Link>
-                                </td>
-                            </tr>
-                            <tr v-if="props.recentContracts.length === 0">
-                                <td colspan="7">
-                                    <EmptyState
-                                        title="Aucun contrat"
-                                        description="Commencez par créer votre premier contrat pour le voir apparaître ici."
-                                        cta-label="Créer un contrat"
-                                        :cta-href="route('contracts.create')"
-                                        icon="credit"
-                                    />
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+                                    <span class="text-sm font-medium tabular-nums whitespace-nowrap">
+                                        {{ row.prime_ttc != null ? row.prime_ttc.toLocaleString("fr-FR") : "—" }}
+                                    </span>
+                                </Link>
+                            </li>
+                        </ul>
+
+                        <!-- Ordinateur : tableau -->
+                        <div v-if="recentContracts.length" class="hidden md:block overflow-x-auto">
+                            <table class="w-full min-w-[780px] text-[13px]">
+                                <thead>
+                                    <tr class="text-left text-xs text-slate-500 bg-slate-50/60">
+                                        <th scope="col" class="w-[32%] font-medium py-2.5 pl-5 pr-3">Client</th>
+                                        <th scope="col" class="w-[17%] font-medium py-2.5 px-3">Référence</th>
+                                        <th scope="col" class="w-[17%] font-medium py-2.5 px-3">Compagnie</th>
+                                        <th scope="col" class="w-[11%] font-medium py-2.5 px-3">Créé le</th>
+                                        <th scope="col" class="w-[12%] font-medium py-2.5 px-3 text-right">Prime TTC</th>
+                                        <th scope="col" class="w-[11%] font-medium py-2.5 pl-4 pr-5">Statut</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 border-t border-slate-100">
+                                    <tr v-for="row in recentContracts" :key="row.id" class="group relative hover:bg-slate-50/70">
+                                        <th scope="row" class="py-3 pl-5 pr-3 text-left font-normal">
+                                            <Link :href="route('contracts.show', row.id)" class="flex items-center gap-3 after:absolute after:inset-0">
+                                                <span
+                                                    class="w-8 h-8 shrink-0 rounded-full grid place-items-center text-[11px] font-semibold"
+                                                    :class="avatarTone(row.client)"
+                                                    >{{ initials(row.client) }}</span
+                                                >
+                                                <span class="min-w-0">
+                                                    <span class="block text-sm font-medium text-slate-900 truncate">{{ row.client }}</span>
+                                                    <span class="block text-xs text-slate-500 truncate">
+                                                        {{ vehicleParts(row.vehicle).filter(Boolean).join(" · ") || "—" }}
+                                                    </span>
+                                                </span>
+                                            </Link>
+                                        </th>
+                                        <td class="py-3 px-3 font-mono text-xs text-slate-700">{{ row.reference }}</td>
+                                        <td class="py-3 px-3 text-slate-700">
+                                            <span v-if="row.company" class="inline-flex items-center gap-2 min-w-0">
+                                                <CompanyLogo :name="row.company.name" :logo-url="row.company.logo_url" />
+                                                <span class="truncate">{{ row.company.name }}</span>
+                                            </span>
+                                            <span v-else class="text-slate-400">—</span>
+                                        </td>
+                                        <td class="py-3 px-3 text-slate-700 whitespace-nowrap">
+                                            {{ formatDate(row.created_at) }}
+                                            <span
+                                                v-if="expiresSoon(row.end_date, row.status)"
+                                                class="block text-xs text-amber-700"
+                                                >Échéance {{ formatDate(row.end_date) }}</span
+                                            >
+                                        </td>
+                                        <td class="py-3 px-3 text-right font-medium tabular-nums text-slate-900">
+                                            {{ row.prime_ttc != null ? row.prime_ttc.toLocaleString("fr-FR") : "—" }}
+                                        </td>
+                                        <td class="py-3 pl-4 pr-5">
+                                            <StatusDot :label="status(row.status)[0]" :tone="status(row.status)[1]" />
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+            </template>
         </div>
     </DashboardLayout>
 </template>

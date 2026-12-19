@@ -1,6 +1,7 @@
 <script setup>
 import { Link, router } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import Icon from '@/Components/Icon.vue';
 
 /**
  * Pagination côté serveur pour gros volumes.
@@ -34,7 +35,7 @@ const hasPages = computed(() => lastPage.value > 1);
 const hasTotal = computed(() => total.value > 0);
 const summaryText = computed(() => {
     if (!hasTotal.value) return 'Aucun résultat';
-    if (from.value != null && to.value != null) return `Affichage ${from.value} à ${to.value} sur ${total.value} résultat${total.value > 1 ? 's' : ''}`;
+    if (from.value != null && to.value != null) return `${from.value} à ${to.value} sur ${total.value.toLocaleString('fr-FR')}`;
     return `${total.value} résultat${total.value > 1 ? 's' : ''}`;
 });
 
@@ -68,17 +69,17 @@ function goToPerPage(newPerPage) {
 </script>
 
 <template>
-    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 px-4 py-3 border-t border-slate-200 bg-slate-50/50">
+    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-slate-100">
         <div class="flex flex-wrap items-center gap-4">
-            <p class="text-sm text-slate-600">
+            <p class="text-[13px] text-slate-500 tabular-nums">
                 {{ summaryText }}
             </p>
             <div v-if="hasPages && hasTotal" class="flex items-center gap-2">
-                <label for="per-page" class="text-sm text-slate-500">Par page</label>
+                <label for="per-page" class="text-[13px] text-slate-500">Par page</label>
                 <select
                     id="per-page"
                     :value="paginator.per_page"
-                    class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-700 focus:border-slate-400 focus:ring-1 focus:ring-slate-400 focus:outline-none"
+                    class="h-8 rounded-lg border border-slate-200 bg-white pl-2 pr-7 text-[13px] text-slate-700 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 focus:outline-none"
                     @change="(e) => goToPerPage(Number(e.target.value))"
                 >
                     <option v-for="n in perPageOptions" :key="n" :value="n">{{ n }}</option>
@@ -89,18 +90,23 @@ function goToPerPage(newPerPage) {
             <Link
                 v-if="paginator.prev_page_url"
                 :href="paginator.prev_page_url"
-                class="inline-flex items-center px-3 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                class="w-8 h-8 grid place-items-center rounded-lg text-slate-600 hover:bg-slate-100 transition-colors"
+                aria-label="Page précédente"
                 preserve-scroll
             >
-                Précédent
+                <Icon name="chevronLeft" :size="15" />
             </Link>
+            <span v-else class="w-8 h-8 grid place-items-center text-slate-300" aria-hidden="true">
+                <Icon name="chevronLeft" :size="15" />
+            </span>
             <template v-for="(num, i) in pageNumbers" :key="i">
-                <span v-if="num === '…'" class="px-2 py-2 text-slate-400">…</span>
+                <span v-if="num === '…'" class="px-1 text-slate-400">…</span>
                 <Link
                     v-else
                     :href="buildPageUrl(num)"
-                    class="min-w-9 inline-flex items-center justify-center px-3 py-2 text-sm font-medium rounded-lg transition-colors"
-                    :class="num === currentPage ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'"
+                    class="min-w-8 h-8 px-2 grid place-items-center rounded-lg text-[13px] tabular-nums transition-colors"
+                    :class="num === currentPage ? 'bg-slate-900 text-white font-medium' : 'text-slate-600 hover:bg-slate-100'"
+                    :aria-current="num === currentPage ? 'page' : undefined"
                     preserve-scroll
                 >
                     {{ num }}
@@ -109,11 +115,15 @@ function goToPerPage(newPerPage) {
             <Link
                 v-if="paginator.next_page_url"
                 :href="paginator.next_page_url"
-                class="inline-flex items-center px-3 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                class="w-8 h-8 grid place-items-center rounded-lg text-slate-600 hover:bg-slate-100 transition-colors"
+                aria-label="Page suivante"
                 preserve-scroll
             >
-                Suivant
+                <Icon name="chevronRight" :size="15" />
             </Link>
+            <span v-else class="w-8 h-8 grid place-items-center text-slate-300" aria-hidden="true">
+                <Icon name="chevronRight" :size="15" />
+            </span>
         </nav>
     </div>
 </template>

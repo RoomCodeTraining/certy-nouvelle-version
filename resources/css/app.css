@@ -8,8 +8,36 @@
 @source '../**/*.vue';
 
 @theme {
-    --font-sans: 'Outfit', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Refonte « clair épuré » : les gris de l'interface sont des neutres légèrement chauds.
+       Toute l'application utilise la gamme slate : on la redéfinit ici plutôt que de réécrire chaque écran. */
+    --color-slate-50: #fafaf8;
+    --color-slate-100: #f3f3f0;
+    --color-slate-200: #e8e8e4;
+    --color-slate-300: #d6d6d1;
+    --color-slate-400: #a3a39e;
+    --color-slate-500: #85857f;
+    --color-slate-600: #6e6e6a;
+    --color-slate-700: #4b4b47;
+    --color-slate-800: #262624;
+    --color-slate-900: #0b0b0b;
+    --color-slate-950: #050505;
+
+    /* Fond de l'application, autour du panneau blanc du contenu. */
+    --color-canvas: #f6f6f4;
+}
+
+@layer base {
+    html {
+        letter-spacing: -0.005em;
+        font-feature-settings: 'ss01', 'cv11';
+    }
+    h1, h2, h3 {
+        letter-spacing: -0.02em;
+    }
 }
 
 /* Image de fond optionnelle pour la page de connexion (panneau gauche) :

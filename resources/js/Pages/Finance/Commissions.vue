@@ -7,7 +7,7 @@ import Paginator from '@/Components/Paginator.vue';
 import { useListFilters } from '@/Composables/useListFilters';
 import { route } from '@/route';
 import { formatDate } from '@/utils/formatDate';
-import { inputClass, money, primaryButton } from '@/utils/asaci';
+import { inputClass, money, primaryButton, segmentClass, segmentGroup } from '@/utils/asaci';
 
 // Le portefeuille est celui du cabinet : seul l'administrateur principal en retire les commissions.
 const canWithdraw = computed(() => !!usePage().props.auth?.user?.is_root);
@@ -74,11 +74,12 @@ const query = computed(() => Object.fromEntries(Object.entries(filters).filter((
         <Head title="Mes commissions" />
 
         <template #header>
-            <PageHeader :breadcrumbs="breadcrumbs" title="Mes commissions" />
+            <PageHeader :breadcrumbs="breadcrumbs" title="Mes commissions">
+                <template #subtitle>Commissions calculées par la plateforme ASACI, de la prime nette de base au net à percevoir.</template>
+            </PageHeader>
         </template>
 
         <div class="space-y-5">
-            <p class="text-sm text-slate-600">Commissions calculées par la plateforme ASACI, de la prime nette de base au net à percevoir.</p>
 
             <!-- Période et filtres -->
             <div class="flex flex-wrap items-center gap-2">
@@ -122,19 +123,18 @@ const query = computed(() => Object.fromEntries(Object.entries(filters).filter((
                     </div>
                 </dl>
 
-                <div class="flex flex-wrap gap-2" role="tablist" aria-label="Statut des commissions">
+                <div :class="segmentGroup" role="tablist" aria-label="Statut des commissions">
                     <button
                         v-for="tab in tabs"
                         :key="tab.value"
                         type="button"
                         role="tab"
                         :aria-selected="filters.status === tab.value"
-                        class="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium"
-                        :class="filters.status === tab.value ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'"
+                        :class="segmentClass(filters.status === tab.value)"
                         @click="filters.status = tab.value"
                     >
                         {{ tab.label }}
-                        <span class="rounded-full px-1.5 text-xs tabular-nums" :class="filters.status === tab.value ? 'bg-white/20' : 'bg-slate-100 text-slate-600'">{{ tab.count }}</span>
+                        <span class="text-xs tabular-nums text-slate-400">{{ tab.count }}</span>
                     </button>
                 </div>
 

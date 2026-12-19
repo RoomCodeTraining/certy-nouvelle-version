@@ -25,26 +25,33 @@ const displayTitle = computed(() => {
 </script>
 
 <template>
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div class="min-w-0">
-            <nav class="flex items-center gap-1.5 text-sm text-slate-500 mb-1" aria-label="Breadcrumb">
+            <nav
+                v-if="breadcrumbs.length > 1"
+                class="flex items-center gap-1.5 text-[13px] text-slate-500 mb-2"
+                aria-label="Fil d'Ariane"
+            >
                 <template v-for="(crumb, i) in breadcrumbs" :key="i">
                     <span v-if="i > 0" class="text-slate-300 select-none" aria-hidden="true">/</span>
                     <Link
                         v-if="crumb.href"
                         :href="crumb.href"
-                        class="hover:text-slate-700 transition-colors truncate max-w-[140px] sm:max-w-none"
+                        class="hover:text-slate-900 transition-colors truncate max-w-[160px] sm:max-w-none"
                     >
                         {{ crumb.label }}
                     </Link>
-                    <span v-else class="text-slate-900 font-medium truncate">{{ crumb.label }}</span>
+                    <span v-else class="text-slate-700 truncate" aria-current="page">{{ crumb.label }}</span>
                 </template>
             </nav>
-            <h1 class="text-lg font-semibold text-slate-900 tracking-tight truncate">
+            <h1 class="text-2xl sm:text-[28px] leading-tight font-semibold text-slate-900 tracking-[-0.03em] truncate">
                 {{ displayTitle }}
             </h1>
+            <p v-if="$slots.subtitle" class="mt-1.5 text-[15px] text-slate-600">
+                <slot name="subtitle" />
+            </p>
         </div>
-        <div v-if="$slots.actions" class="w-full sm:w-auto flex items-center gap-2 shrink-0">
+        <div v-if="$slots.actions" class="w-full sm:w-auto flex flex-wrap items-center gap-2 shrink-0">
             <slot name="actions" />
         </div>
     </div>
