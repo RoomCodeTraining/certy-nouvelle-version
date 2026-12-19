@@ -12,12 +12,15 @@ import { route } from '@/route';
 import {
     contractTypeLabel,
     contractDealTypeLabel,
-    contractDealTypeBadgeClass,
 } from '@/utils/contractTypes';
-import { contractStatusLabel, contractStatusBadgeClass } from '@/utils/contractStatus';
+import { contractStatusLabel } from '@/utils/contractStatus';
 import { formatDate } from '@/utils/formatDate';
 import { expiresSoon } from '@/utils/expiresSoon';
 import { useConfirm } from '@/Composables/useConfirm';
+import Icon from '@/Components/Icon.vue';
+import CompanyLogo from '@/Components/CompanyLogo.vue';
+import StatusDot from '@/Components/StatusDot.vue';
+import { primaryButton, secondaryButton } from '@/utils/asaci';
 
 const props = defineProps({
     contracts: Object,
@@ -99,7 +102,7 @@ function primeTtc(row) {
 }
 
 const columns = [
-    { key: 'created_at', label: 'Date de création', sortKey: 'created_at', getValue: (row) => formatDate(row.created_at) },
+    { key: 'client', label: 'Client', class: 'w-[26%]' },
     {
         key: 'reference',
         label: 'Référence',
@@ -107,49 +110,57 @@ const columns = [
         type: 'link',
         getValue: (row) => contractReference(row),
         href: (row) => route('contracts.show', row.id),
+        cellClass: 'font-mono text-xs whitespace-nowrap',
     },
-    {
-        key: 'deal_type',
-        label: 'Affaire',
-        type: 'badge',
-        getValue: (row) => contractDealTypeLabel(row),
-        getBadgeClass: (row) => contractDealTypeBadgeClass(row),
-        cellClass: 'whitespace-nowrap',
-    },
-    {
-        key: 'vehicle',
-        label: 'Véhicule',
-        getValue: (row) => row.vehicle?.registration_number
-            ?? [row.vehicle?.brand?.name, row.vehicle?.model?.name].filter(Boolean).join(' ')
-            ?? '—',
-    },
-    { key: 'owner', label: 'Propriétaire', getValue: (row) => row.client?.owner?.name ?? '—' },
-    { key: 'contract_type', label: 'Type', getValue: (row) => contractTypeLabel(row.contract_type) },
-    { key: 'start_date', label: 'Date début', sortKey: 'start_date', getValue: (row) => formatDate(row.start_date) },
-    { key: 'end_date', label: 'Date fin', sortKey: 'end_date', getValue: (row) => {
-        const d = formatDate(row.end_date);
-        return expiresSoon(row.end_date, row.status) ? `${d} (proche)` : d;
-    }},
+    { key: 'deal_type', label: 'Affaire', getValue: (row) => contractDealTypeLabel(row), cellClass: 'whitespace-nowrap' },
+    { key: 'company', label: 'Compagnie' },
+    { key: 'period', label: 'Période', sortKey: 'end_date', cellClass: 'whitespace-nowrap' },
     {
         key: 'prime_ttc',
         label: 'Prime TTC',
         sortKey: 'total_amount',
         getValue: (row) => {
             const val = primeTtc(row);
-            return val > 0 ? Number(val).toLocaleString('fr-FR') + ' FCFA' : '—';
+            return val > 0 ? Number(val).toLocaleString('fr-FR') : '—';
         },
         class: 'text-right',
-        cellClass: 'tabular-nums text-right',
+        cellClass: 'tabular-nums text-right font-medium [&>span]:text-slate-900',
     },
-    {
-        key: 'status',
-        label: 'Statut',
-        sortKey: 'status',
-        type: 'badge',
-        getValue: (row) => contractStatusLabel(row.status),
-        getBadgeClass: (row) => contractStatusBadgeClass(row.status),
-    },
+    { key: 'status', label: 'Statut', sortKey: 'status', class: 'pl-5', cellClass: 'pl-5' },
 ];
+
+const statusTones = { active: 'ok', validated: 'ok', draft: 'off', suspended: 'wait', cancelled: 'bad', expired: 'off' };
+
+const avatarTones = [
+    'bg-violet-100 text-violet-700',
+    'bg-pink-100 text-pink-700',
+    'bg-sky-100 text-sky-700',
+    'bg-amber-100 text-amber-800',
+    'bg-emerald-100 text-emerald-700',
+    'bg-rose-100 text-rose-700',
+    'bg-indigo-100 text-indigo-700',
+];
+function initials(name) {
+    return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+}
+function avatarTone(name) {
+    return avatarTones[[...(name || '')].reduce((sum, char) => sum + char.charCodeAt(0), 0) % avatarTones.length];
+}
+function vehicleLine(row) {
+    return [[row.vehicle?.brand?.name, row.vehicle?.model?.name].filter(Boolean).join(' '), row.vehicle?.registration_number]
+        .filter(Boolean)
+        .join(' · ');
+}
+
+const tabs = [
+    ['', 'Tous'],
+    ['new', 'Nouvelles affaires'],
+    ['endorsement', 'Avenants'],
+    ['renewal', 'Renouvellements'],
+];
+
+const fieldClass =
+    'h-9 rounded-[10px] border border-slate-200 bg-white px-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 focus:outline-none';
 
 const dealScope = computed(() => props.filters?.deal_scope ?? '');
 
@@ -267,99 +278,59 @@ function cancel(contract, label) {
     <DashboardLayout>
         <template #header>
             <PageHeader :breadcrumbs="breadcrumbs" :title="listTitle">
+                <template #subtitle>
+                    {{ (contracts?.total ?? 0).toLocaleString('fr-FR') }} contrat{{ (contracts?.total ?? 0) > 1 ? 's' : '' }}
+                    <template v-if="hasActiveFilters"> correspondant aux filtres</template>
+                </template>
                 <template #actions>
-                    <a
-                        :href="exportExcelUrl"
-                        class="inline-flex items-center justify-center gap-2 w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-3 sm:py-2 rounded-xl sm:rounded-lg border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-50"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        download
-                    >
-                        Exporter Excel
+                    <a :href="exportExcelUrl" :class="secondaryButton" target="_blank" rel="noopener noreferrer" download>
+                        <Icon name="download" :size="15" />
+                        Exporter
                     </a>
-                    <Link
-                        :href="route('contracts.endorse.select')"
-                        class="inline-flex items-center justify-center w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-3 sm:py-2 rounded-xl sm:rounded-lg border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-50"
-                    >
+                    <Link :href="route('contracts.endorse.select')" :class="secondaryButton">
+                        <Icon name="pen" :size="15" />
                         Nouvel avenant
                     </Link>
-                    <Link
-                        :href="route('contracts.create')"
-                        class="inline-flex items-center justify-center w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-3 sm:py-2 bg-slate-900 text-white text-sm font-medium rounded-xl sm:rounded-lg hover:bg-slate-800"
-                    >
+                    <Link :href="route('contracts.create')" :class="primaryButton">
+                        <Icon name="plus" :size="15" :stroke="2" />
                         Nouvelle affaire
                     </Link>
                 </template>
             </PageHeader>
         </template>
 
-        <div class="flex flex-wrap gap-2 mb-4">
-            <Link
-                :href="scopeTabHref('')"
-                class="inline-flex items-center justify-center min-h-[40px] px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-                :class="
-                    dealScope === ''
-                        ? 'bg-slate-900 text-white'
-                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                "
-            >
-                Tous les contrats
-            </Link>
-            <Link
-                :href="scopeTabHref('new')"
-                class="inline-flex items-center justify-center min-h-[40px] px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-                :class="
-                    dealScope === 'new'
-                        ? 'bg-slate-900 text-white'
-                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                "
-            >
-                Nouvelles affaires
-            </Link>
-            <Link
-                :href="scopeTabHref('endorsement')"
-                class="inline-flex items-center justify-center min-h-[40px] px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-                :class="
-                    dealScope === 'endorsement'
-                        ? 'bg-slate-900 text-white'
-                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                "
-            >
-                Avenants
-            </Link>
-            <Link
-                :href="scopeTabHref('renewal')"
-                class="inline-flex items-center justify-center min-h-[40px] px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-                :class="
-                    dealScope === 'renewal'
-                        ? 'bg-slate-900 text-white'
-                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                "
-            >
-                Renouvellements
-            </Link>
-        </div>
+        <nav aria-label="Type d'affaire" class="mb-4 self-start max-w-full overflow-x-auto">
+            <div class="inline-flex p-[3px] rounded-[11px] bg-slate-100">
+                <Link
+                    v-for="[scope, label] in tabs"
+                    :key="scope"
+                    :href="scopeTabHref(scope)"
+                    class="h-8 px-3 inline-flex items-center rounded-lg text-[13px] whitespace-nowrap transition-colors"
+                    :class="
+                        dealScope === scope
+                            ? 'bg-white text-slate-900 font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08),0_0_0_1px_rgba(0,0,0,0.04)]'
+                            : 'text-slate-600 hover:text-slate-900'
+                    "
+                    :aria-current="dealScope === scope ? 'page' : undefined"
+                >
+                    {{ label }}
+                </Link>
+            </div>
+        </nav>
 
-        <TableFilters
-            action="/contracts"
-            :reset-href="filtersResetHref"
-            :has-active-filters="hasActiveFilters"
-        >
-            <input
-                type="search"
-                name="search"
-                :value="filters?.search"
-                placeholder="Rechercher (réf., type, client, compagnie, immat)..."
-                class="rounded-lg border border-slate-200 px-3 py-2 text-sm w-full sm:w-72 focus:border-slate-400 focus:ring-1 focus:ring-slate-400 focus:outline-none"
-            />
-            <Link
-                v-if="draft_count > 0"
-                :href="draftContractsHref"
-                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-sm font-medium hover:bg-amber-100"
-            >
-                Brouillons ({{ draft_count }})
-            </Link>
-            <select name="status" class="rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-400 focus:ring-1 focus:ring-slate-400 focus:outline-none">
+        <TableFilters action="/contracts" :reset-href="filtersResetHref" :has-active-filters="hasActiveFilters">
+            <label class="relative w-full sm:w-80">
+                <span class="sr-only">Rechercher un contrat</span>
+                <Icon name="search" :size="15" class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                    type="search"
+                    name="search"
+                    :value="filters?.search"
+                    placeholder="Référence, client, compagnie, immatriculation…"
+                    :class="[fieldClass, 'w-full pl-9']"
+                />
+            </label>
+            <select name="status" :class="fieldClass" aria-label="Statut">
                 <option value="">Tous les statuts</option>
                 <option value="draft" :selected="filters?.status === 'draft'">Brouillon</option>
                 <option value="validated" :selected="filters?.status === 'validated'">Validé</option>
@@ -368,81 +339,63 @@ function cancel(contract, label) {
                 <option value="suspended" :selected="filters?.status === 'suspended'">Suspendu</option>
                 <option value="expired" :selected="filters?.status === 'expired'">Expiré</option>
             </select>
-            <div class="flex items-center gap-2">
-                <label class="text-sm text-slate-600 whitespace-nowrap">Période</label>
+            <div class="flex items-center gap-1.5">
                 <input
                     type="date"
                     name="date_from"
                     :value="filters?.date_from"
-                    placeholder="Du"
-                    class="rounded-lg border border-slate-200 px-3 py-2 text-sm w-full sm:w-36 focus:border-slate-400 focus:ring-1 focus:ring-slate-400 focus:outline-none"
-                    title="Date de début de période"
+                    :class="[fieldClass, 'w-full sm:w-[140px]']"
+                    aria-label="Créés à partir du"
                 />
-                <span class="text-slate-400">→</span>
+                <span class="text-slate-400" aria-hidden="true">→</span>
                 <input
                     type="date"
                     name="date_to"
                     :value="filters?.date_to"
-                    placeholder="Au"
-                    class="rounded-lg border border-slate-200 px-3 py-2 text-sm w-full sm:w-36 focus:border-slate-400 focus:ring-1 focus:ring-slate-400 focus:outline-none"
-                    title="Date de fin de période"
+                    :class="[fieldClass, 'w-full sm:w-[140px]']"
+                    aria-label="Créés jusqu'au"
                 />
             </div>
+            <Link
+                v-if="draft_count > 0"
+                :href="draftContractsHref"
+                class="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] bg-amber-50 text-amber-800 text-[13px] font-medium hover:bg-amber-100"
+            >
+                Brouillons
+                <span class="tabular-nums">{{ draft_count }}</span>
+            </Link>
             <input type="hidden" name="per_page" :value="contracts?.per_page ?? 25" />
             <input type="hidden" name="sort" :value="filters?.sort ?? 'created_at'" />
             <input type="hidden" name="order" :value="filters?.order ?? 'desc'" />
-            <input
-                v-if="scopedDealScopes.includes(dealScope)"
-                type="hidden"
-                name="deal_scope"
-                :value="dealScope"
-            />
+            <input v-if="scopedDealScopes.includes(dealScope)" type="hidden" name="deal_scope" :value="dealScope" />
         </TableFilters>
 
-        <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <!-- Mobile : liste en cartes -->
-            <div class="md:hidden divide-y divide-slate-100">
-                <div
-                    v-for="row in (contracts?.data ?? [])"
-                    :key="row.id"
-                    :class="['p-4', expiresSoon(row.end_date, row.status) ? 'bg-amber-50/80 border-l-4 border-amber-400' : '']"
-                >
-                    <Link :href="route('contracts.show', row.id)" class="block active:bg-slate-50/80 rounded-lg -m-2 p-2 transition-colors">
-                        <div class="flex items-start justify-between gap-2">
-                            <p class="font-mono text-sm font-medium text-slate-900">{{ contractReference(row) }}</p>
-                            <span
-                                class="inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap"
-                                :class="contractDealTypeBadgeClass(row)"
-                            >
-                                {{ contractDealTypeLabel(row) }}
+        <div class="rounded-2xl bg-white shadow-[0_0_0_1px_var(--color-slate-200)] overflow-hidden">
+            <!-- Mobile : une carte par contrat -->
+            <ul class="md:hidden divide-y divide-slate-100">
+                <li v-for="row in contracts?.data ?? []" :key="row.id" class="p-4">
+                    <Link :href="route('contracts.show', row.id)" class="flex items-start gap-3">
+                        <span
+                            class="w-8 h-8 shrink-0 rounded-full grid place-items-center text-[11px] font-semibold"
+                            :class="avatarTone(row.client?.full_name)"
+                            >{{ initials(row.client?.full_name) }}</span
+                        >
+                        <span class="flex-1 min-w-0">
+                            <span class="block text-sm font-medium truncate">{{ row.client?.full_name ?? '—' }}</span>
+                            <span class="block text-xs text-slate-500 truncate">{{ vehicleLine(row) || '—' }}</span>
+                            <span class="mt-1 block font-mono text-xs text-slate-500">{{ contractReference(row) }}</span>
+                            <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <StatusDot :label="statusLabelFor(row.status)" :tone="statusTones[row.status] ?? 'off'" />
+                                <span class="text-xs" :class="expiresSoon(row.end_date, row.status) ? 'text-amber-700' : 'text-slate-500'">
+                                    → {{ formatDate(row.end_date) }}
+                                </span>
                             </span>
-                        </div>
-                        <p class="text-sm text-slate-700 mt-0.5">{{ contractTypeLabel(row.contract_type) }}</p>
-                        <p class="text-xs text-slate-500 mt-1">{{ row.vehicle?.registration_number || [row.vehicle?.brand?.name, row.vehicle?.model?.name].filter(Boolean).join(' ') || '—' }}</p>
-                        <p v-if="row.client?.owner?.name" class="text-xs text-slate-500 mt-0.5">Propriétaire : {{ row.client.owner.name }}</p>
-                        <p class="text-xs text-slate-500 mt-0.5">
-                            {{ formatDate(row.start_date) }} → {{ formatDate(row.end_date) }}
-                            <span v-if="expiresSoon(row.end_date, row.status)" class="ml-1 inline-flex px-1.5 py-0.5 rounded text-amber-700 bg-amber-200/80 text-xs font-medium">Échéance proche</span>
-                        </p>
-                        <div class="flex items-center justify-between gap-2 mt-2">
-                            <span
-                                class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium"
-                                :class="contractStatusBadgeClass(row.status)"
-                            >
-                                {{ statusLabelFor(row.status) }}
-                            </span>
-                            <div class="text-right text-sm tabular-nums">
-                                <div v-if="primeNette(row) != null" class="text-slate-600">
-                                    Nette : {{ Number(primeNette(row)).toLocaleString('fr-FR') }} FCFA
-                                </div>
-                                <div class="font-medium text-slate-900">
-                                    {{ primeTtc(row) > 0 ? Number(primeTtc(row)).toLocaleString('fr-FR') + ' FCFA (TTC)' : '—' }}
-                                </div>
-                            </div>
-                        </div>
+                        </span>
+                        <span class="text-sm font-medium tabular-nums whitespace-nowrap">
+                            {{ primeTtc(row) > 0 ? Number(primeTtc(row)).toLocaleString('fr-FR') : '—' }}
+                        </span>
                     </Link>
-                    <div class="flex flex-wrap gap-2 mt-2 pt-2 border-t border-slate-100">
-                        <DataTableAction label="Voir" :to="route('contracts.show', row.id)" icon="eye" />
+                    <div class="flex flex-wrap gap-1 mt-2 -ml-2">
                         <DataTableAction label="PDF" :href="route('contracts.pdf', row.id)" icon="download" external />
                         <DataTableAction v-if="canRenew(row)" label="Renouveler" :to="route('contracts.renew', row.id)" icon="refresh" />
                         <DataTableAction v-if="canEdit(row)" label="Modifier" :to="route('contracts.edit', row.id)" icon="edit" />
@@ -451,34 +404,62 @@ function cancel(contract, label) {
                             label="Annuler"
                             variant="warning"
                             icon="x"
-                            @click="cancel(row, (contractReference(row) + ' – ' + (contractTypeLabel(row.contract_type) || '') + ' ' + (row.company?.name || '')))"
+                            @click="cancel(row, contractReference(row) + ' – ' + (contractTypeLabel(row.contract_type) || '') + ' ' + (row.company?.name || ''))"
                         />
                     </div>
-                </div>
-                <EmptyState
-                    v-if="!(contracts?.data?.length)"
-                    title="Aucun contrat"
-                    description="Commencez par une nouvelle affaire."
-                    cta-label="Créer un contrat"
-                    :cta-href="route('contracts.create')"
-                    icon="credit"
-                />
-            </div>
+                </li>
+                <li v-if="!contracts?.data?.length">
+                    <EmptyState
+                        title="Aucun contrat"
+                        description="Commencez par une nouvelle affaire."
+                        cta-label="Nouvelle affaire"
+                        :cta-href="route('contracts.create')"
+                        icon="credit"
+                    />
+                </li>
+            </ul>
 
-            <!-- Desktop : tableau -->
-            <div class="hidden md:block overflow-hidden">
+            <!-- Ordinateur : tableau -->
+            <div class="hidden md:block">
                 <DataTable
                     :data="contracts.data ?? []"
                     :columns="columns"
                     row-key="id"
-                    :row-class="(row) => expiresSoon(row.end_date, row.status) ? 'bg-amber-50/80' : ''"
                     sort-base-url="/contracts"
                     :sort-key="filters?.sort ?? 'created_at'"
                     :sort-order="filters?.order ?? 'desc'"
                     :sort-query-params="queryParams"
                 >
+                    <template #cell-client="{ row }">
+                        <Link :href="route('contracts.show', row.id)" class="flex items-center gap-3 min-w-0">
+                            <span
+                                class="w-8 h-8 shrink-0 rounded-full grid place-items-center text-[11px] font-semibold"
+                                :class="avatarTone(row.client?.full_name)"
+                                >{{ initials(row.client?.full_name) }}</span
+                            >
+                            <span class="min-w-0">
+                                <span class="block text-sm font-medium text-slate-900 truncate">{{ row.client?.full_name ?? '—' }}</span>
+                                <span class="block text-xs text-slate-500 truncate">{{ vehicleLine(row) || '—' }}</span>
+                            </span>
+                        </Link>
+                    </template>
+                    <template #cell-company="{ row }">
+                        <span v-if="row.company" class="inline-flex items-center gap-2 max-w-[180px]">
+                            <CompanyLogo :name="row.company.name" :logo-url="row.company.logo_url" />
+                            <span class="truncate text-slate-700">{{ row.company.name }}</span>
+                        </span>
+                        <span v-else class="text-slate-400">—</span>
+                    </template>
+                    <template #cell-period="{ row }">
+                        <span class="text-slate-700">{{ formatDate(row.start_date) }}</span>
+                        <span class="block text-xs" :class="expiresSoon(row.end_date, row.status) ? 'text-amber-700 font-medium' : 'text-slate-500'">
+                            → {{ formatDate(row.end_date) }}<template v-if="expiresSoon(row.end_date, row.status)"> · bientôt</template>
+                        </span>
+                    </template>
+                    <template #cell-status="{ row }">
+                        <StatusDot :label="statusLabelFor(row.status)" :tone="statusTones[row.status] ?? 'off'" />
+                    </template>
                     <template #actions="{ row }">
-                        <DataTableAction label="Voir le détail" :to="route('contracts.show', row.id)" icon="eye" />
                         <DataTableAction label="Télécharger le contrat (PDF)" :href="route('contracts.pdf', row.id)" icon="download" external />
                         <DataTableAction v-if="canRenew(row)" label="Renouveler" :to="route('contracts.renew', row.id)" icon="refresh" />
                         <DataTableAction v-if="canEdit(row)" label="Modifier" :to="route('contracts.edit', row.id)" icon="edit" />
@@ -487,25 +468,21 @@ function cancel(contract, label) {
                             label="Annuler le contrat"
                             variant="warning"
                             icon="x"
-                            @click="cancel(row, (contractReference(row) + ' – ' + (contractTypeLabel(row.contract_type) || '') + ' ' + (row.company?.name || '')))"
+                            @click="cancel(row, contractReference(row) + ' – ' + (contractTypeLabel(row.contract_type) || '') + ' ' + (row.company?.name || ''))"
                         />
                     </template>
                     <template #empty>
                         <EmptyState
                             title="Aucun contrat"
                             description="Commencez par une nouvelle affaire."
-                            cta-label="Créer un contrat"
+                            cta-label="Nouvelle affaire"
                             :cta-href="route('contracts.create')"
                             icon="credit"
                         />
                     </template>
                 </DataTable>
             </div>
-            <Paginator
-                v-if="contracts"
-                :paginator="contracts"
-                :query-params="queryParams"
-            />
+            <Paginator v-if="contracts" :paginator="contracts" :query-params="queryParams" />
         </div>
     </DashboardLayout>
 </template>

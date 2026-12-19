@@ -25,24 +25,26 @@ const resetUrl = props.resetHref ?? props.action;
 </script>
 
 <template>
-    <div class="rounded-xl border border-slate-200 bg-white p-4 mb-4">
-        <form :action="action" method="get" class="flex flex-col sm:flex-row sm:items-end gap-4">
-            <slot />
-            <div class="flex flex-wrap items-center gap-2">
-                <button
-                    type="submit"
-                    class="inline-flex items-center justify-center px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors"
-                >
-                    Rechercher
-                </button>
-                <Link
-                    v-if="hasActiveFilters"
-                    :href="resetUrl"
-                    class="inline-flex items-center px-4 py-2 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors"
-                >
-                    Réinitialiser
-                </Link>
-            </div>
-        </form>
-    </div>
+    <form
+        :action="action"
+        method="get"
+        class="table-filters flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 mb-4"
+    >
+        <slot />
+        <div class="flex flex-wrap items-center gap-2">
+            <button
+                type="submit"
+                class="inline-flex items-center justify-center h-9 px-3.5 rounded-[10px] bg-white text-[13px] font-medium text-slate-900 shadow-[0_0_0_1px_var(--color-slate-200),0_1px_2px_rgba(0,0,0,0.04)] hover:bg-slate-50 transition-colors"
+            >
+                Filtrer
+            </button>
+            <Link
+                v-if="hasActiveFilters"
+                :href="resetUrl"
+                class="inline-flex items-center h-9 px-2.5 rounded-[10px] text-[13px] text-slate-500 hover:text-slate-900 transition-colors"
+            >
+                Réinitialiser
+            </Link>
+        </div>
+    </form>
 </template>

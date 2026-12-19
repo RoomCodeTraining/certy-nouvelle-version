@@ -40,20 +40,21 @@ const path = iconPaths[props.icon] || iconPaths.edit;
             :target="href && external ? '_blank' : undefined"
             :rel="href && external ? 'noopener noreferrer' : undefined"
             type="button"
-            class="inline-flex items-center justify-center w-8 h-8 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-1"
+            :aria-label="label"
+            class="inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20"
             :class="[
                 variant === 'danger' ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : '',
                 variant === 'warning' ? 'text-amber-600 hover:text-amber-700 hover:bg-amber-50' : '',
-                variant === 'default' ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : '',
+                variant === 'default' ? 'text-slate-400 hover:text-slate-900 hover:bg-slate-100' : '',
             ]"
             @click="(e) => { if (!to && !href) emit('click', e); }"
         >
-            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" :d="path" />
             </svg>
         </component>
         <span
-            class="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 text-xs font-medium text-white bg-slate-900 rounded opacity-0 group-hover:opacity-100 transition-opacity duration-150 whitespace-nowrap z-50"
+            class="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 text-xs font-medium text-white bg-slate-900 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-150 whitespace-nowrap z-50"
             role="tooltip"
         >
             {{ label }}

@@ -5,7 +5,7 @@ import PageHeader from '@/Components/PageHeader.vue';
 import Paginator from '@/Components/Paginator.vue';
 import { route } from '@/route';
 import { formatDate } from '@/utils/formatDate';
-import { money, primaryButton, requestStatusClass, secondaryButton } from '@/utils/asaci';
+import { money, primaryButton, requestStatusClass, secondaryButton, segmentClass, segmentGroup } from '@/utils/asaci';
 
 defineProps({
     requests: { type: Object, required: true },
@@ -30,19 +30,19 @@ const tabs = [
             </PageHeader>
         </template>
 
-        <div class="mb-4 flex gap-2">
+        <div class="mb-4" :class="segmentGroup" style="align-self: flex-start">
             <Link
                 v-for="tab in tabs"
                 :key="tab.value"
                 :href="tab.href"
-                class="inline-flex min-h-[40px] items-center rounded-lg px-3 py-2 text-sm font-medium"
-                :class="view === tab.value ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'"
+                :class="segmentClass(view === tab.value)"
+                :aria-current="view === tab.value ? 'page' : undefined"
             >
                 {{ tab.label }}
             </Link>
         </div>
 
-        <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div class="overflow-hidden rounded-2xl bg-white shadow-[0_0_0_1px_var(--color-slate-200)]">
             <div class="divide-y divide-slate-100">
                 <Link
                     v-for="item in requests.data"

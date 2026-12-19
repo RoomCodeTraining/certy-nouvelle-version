@@ -77,10 +77,10 @@ async function copyLink(row) {
         <Head title="Encaissements" />
 
         <template #header>
-            <PageHeader :breadcrumbs="breadcrumbs" title="Encaissements" />
+            <PageHeader :breadcrumbs="breadcrumbs" title="Encaissements">
+                <template #subtitle>Liens de paiement ASAPay transmis aux clients, et leur issue.</template>
+            </PageHeader>
         </template>
-
-        <p class="mb-4 text-sm text-slate-600">Liens de paiement ASAPay transmis aux clients, et leur issue.</p>
 
         <!-- Onglets avec totaux -->
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" role="tablist" aria-label="Statut des paiements">
@@ -90,21 +90,21 @@ async function copyLink(row) {
                 type="button"
                 role="tab"
                 :aria-selected="tab === item.key"
-                class="rounded-xl border bg-white p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
-                :class="tab === item.key ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200 hover:border-slate-300'"
+                class="rounded-2xl bg-white px-[18px] py-4 text-left transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                :class="tab === item.key ? 'shadow-[0_0_0_2px_var(--color-slate-900)]' : 'shadow-[0_0_0_1px_var(--color-slate-200)] hover:shadow-[0_0_0_1px_var(--color-slate-300)]'"
                 @click="selectTab(item.key)"
             >
-                <span class="flex items-center gap-2 text-sm font-medium text-slate-600">
+                <span class="flex items-center gap-2 text-[13px] text-slate-600">
                     <span class="size-2 rounded-full" :class="item.tone" aria-hidden="true" />
                     {{ item.label }}
                 </span>
-                <span class="mt-1 block truncate text-lg font-semibold tabular-nums text-slate-900">{{ money(summary[item.key]?.amount ?? 0) }}</span>
+                <span class="mt-2.5 block truncate text-[22px] font-semibold tracking-[-0.03em] tabular-nums text-slate-900">{{ money(summary[item.key]?.amount ?? 0) }}</span>
                 <span class="block text-xs tabular-nums text-slate-500">{{ summary[item.key]?.count ?? 0 }} paiement{{ (summary[item.key]?.count ?? 0) > 1 ? 's' : '' }}</span>
             </button>
         </div>
 
-        <div class="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white" :class="{ 'opacity-60': loading }">
-            <div class="border-b border-slate-200 p-4">
+        <div class="mt-5 overflow-hidden rounded-2xl bg-white shadow-[0_0_0_1px_var(--color-slate-200)]" :class="{ 'opacity-60': loading }">
+            <div class="border-b border-slate-100 px-4 py-3">
                 <input v-model="search" type="search" :class="[inputClass, 'sm:max-w-sm']" placeholder="Client ou référence de la demande…" aria-label="Rechercher un paiement" />
             </div>
             <div class="divide-y divide-slate-100">
