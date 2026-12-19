@@ -510,6 +510,7 @@ class ContractController extends Controller
             'can_edit_attestation' => $canEditAttestation,
             'has_attestation' => $hasAttestation,
             'gateway' => app(AsaciGatewayService::class)->present($contract, $request->user()),
+            'endorsementTypes' => $this->endorsementShortcuts($contract),
             'asaciDocuments' => Inertia::defer(function () use ($contract): ?array {
                 try {
                     return $contract->isFromAsaci() ? app(AsaciContracts::class)->documents($contract) : null;
@@ -518,6 +519,29 @@ class ContractController extends Controller
                 }
             }),
         ]);
+    }
+
+    /**
+     * Avenants proposés en raccourci sur la fiche, d'après le statut local du contrat
+     * (le formulaire d'avenant revérifie l'état sur la plateforme ASACI). Le renouvellement a son propre bouton.
+     *
+     * @return list<array{value: string, label: string}>
+     */
+    private function endorsementShortcuts(Contract $contract): array
+    {
+        $state = match ($contract->status) {
+            Contract::STATUS_ACTIVE, Contract::STATUS_VALIDATED => 'ACTIVE',
+            Contract::STATUS_SUSPENDED => 'SUSPENDED',
+            default => null,
+        };
+
+        return collect(EndorsementTypeEnum::cases())
+            ->filter(fn (EndorsementTypeEnum $type): bool => $state !== null
+                && $type !== EndorsementTypeEnum::Renewal
+                && in_array($state, $type->eligibleStates(), true))
+            ->map(fn (EndorsementTypeEnum $type): array => ['value' => $type->value, 'label' => $type->label()])
+            ->values()
+            ->all();
     }
 
     /**
