@@ -1,10 +1,14 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
 import DashboardLayout from '@/Layouts/DashboardLayout.vue';
 import PageHeader from '@/Components/PageHeader.vue';
 import FormField from '@/Components/Asaci/FormField.vue';
 import InsuredFields from '@/Components/Asaci/InsuredFields.vue';
+import EndorsementTypePicker from '@/Components/Contracts/EndorsementTypePicker.vue';
+import EndorsementIllustration from '@/Components/Contracts/EndorsementIllustration.vue';
+import Icon from '@/Components/Icon.vue';
+import { APPLIED_ON_SUBMISSION, endorsementDisplay } from '@/utils/endorsements';
 import { route } from '@/route';
 import { formatDate } from '@/utils/formatDate';
 import { cardClass, inputClass, primaryButton, secondaryButton, today } from '@/utils/asaci';
@@ -66,15 +70,24 @@ const asks = (field) =>
         duration_months: ['renewal', 'extension'],
     })[field].includes(form.type);
 
+const details = ref(null);
 watch(
     () => form.type,
-    (type) => {
+    (type, previous) => {
         form.clearErrors();
         form.reason = '';
         form.effective_date = type === 'renewal' ? renewalDate.value : today();
+        if (type && previous !== undefined) nextTick(() => details.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
     },
     { immediate: true },
 );
+const appliedOnSubmission = computed(() => APPLIED_ON_SUBMISSION.includes(form.type));
+
+const reinstatementModes = [
+    { value: 'normal', label: 'Échéance inchangée', hint: 'Le contrat reprend avec sa date de fin d’origine.' },
+    { value: 'extension', label: 'Échéance reportée', hint: 'La fin est décalée de la durée de suspension.' },
+    { value: 'refund', label: 'Avec ristourne', hint: 'Échéance inchangée, la période suspendue est remboursée.' },
+];
 
 function submit() {
     form.post(route('contracts.endorse.store', props.contract.id), { preserveScroll: true });
@@ -114,7 +127,7 @@ function submit() {
         </div>
 
         <!-- 2. Avenant -->
-        <div v-else class="max-w-3xl space-y-5">
+        <div v-else class="max-w-4xl space-y-5">
             <section :class="[cardClass, 'flex flex-wrap items-center justify-between gap-3']">
                 <div class="min-w-0">
                     <p class="text-sm font-semibold text-slate-900">
@@ -159,15 +172,27 @@ function submit() {
                 <p class="text-sm text-slate-700">Ce contrat est {{ contract.state }} : aucun avenant n’est possible.</p>
             </section>
 
-            <form v-else :class="[cardClass, 'space-y-4']" @submit.prevent="submit">
-                <FormField label="Avenant" required :error="form.errors.type">
-                    <select v-model="form.type" :class="inputClass">
-                        <option value="" disabled>Choisir…</option>
-                        <option v-for="item in types" :key="item.value" :value="item.value">{{ item.label }}</option>
-                    </select>
-                </FormField>
+            <form v-else class="space-y-5" @submit.prevent="submit">
+                <section :class="cardClass">
+                    <h2 class="text-[15px] font-semibold text-slate-900">Quel avenant ?</h2>
+                    <p class="mt-0.5 mb-4 text-sm text-slate-500">
+                        Avenants possibles pour un contrat {{ contract.state ?? 'actif' }}.
+                    </p>
+                    <EndorsementTypePicker v-model="form.type" :types="types" />
+                    <p v-if="form.errors.type" class="mt-3 text-sm text-red-600">{{ form.errors.type }}</p>
+                </section>
 
-                <template v-if="selected">
+                <section v-if="selected" ref="details" :class="[cardClass, 'space-y-4 scroll-mt-6']">
+                    <div class="flex items-center gap-3">
+                        <span class="w-14 h-10 shrink-0 rounded-lg px-1.5 py-0.5" :style="{ backgroundColor: `${endorsementDisplay(form.type).accent}12` }">
+                            <EndorsementIllustration :type="form.type" />
+                        </span>
+                        <div class="min-w-0">
+                            <h2 class="text-[15px] font-semibold text-slate-900">{{ selected.label }}</h2>
+                            <p class="text-sm text-slate-500">{{ endorsementDisplay(form.type).description }}</p>
+                        </div>
+                    </div>
+
                     <div v-if="form.type === 'registration_change'" class="grid gap-4 sm:grid-cols-2">
                         <FormField label="Nouvelle immatriculation" required :error="form.errors.new_registration">
                             <input v-model="form.new_registration" type="text" :class="[inputClass, 'uppercase']" />
@@ -179,13 +204,29 @@ function submit() {
 
                     <InsuredFields v-if="form.type === 'insured_change'" v-model="form.insured" :errors="form.errors" />
 
-                    <FormField v-if="form.type === 'reinstatement'" label="Échéance" required :error="form.errors.mode">
-                        <select v-model="form.mode" :class="inputClass">
-                            <option value="normal">Inchangée</option>
-                            <option value="extension">Reportée de la durée de suspension</option>
-                            <option value="refund">Inchangée, avec ristourne de la période suspendue</option>
-                        </select>
-                    </FormField>
+                    <fieldset v-if="form.type === 'reinstatement'">
+                        <legend class="mb-2 text-sm font-medium text-slate-700">Échéance <span class="text-red-500">*</span></legend>
+                        <div class="grid gap-2 sm:grid-cols-3">
+                            <label
+                                v-for="mode in reinstatementModes"
+                                :key="mode.value"
+                                class="relative cursor-pointer rounded-xl p-3.5 pr-9 transition-shadow has-[:focus-visible]:shadow-[0_0_0_2px_var(--color-slate-900)]"
+                                :class="form.mode === mode.value ? 'shadow-[0_0_0_2px_var(--color-slate-900)]' : 'shadow-[0_0_0_1px_var(--color-slate-200)] hover:shadow-[0_0_0_1px_var(--color-slate-300)]'"
+                            >
+                                <input v-model="form.mode" type="radio" name="mode" :value="mode.value" class="sr-only" />
+                                <span class="block text-sm font-medium text-slate-900">{{ mode.label }}</span>
+                                <span class="block mt-0.5 text-xs text-slate-500 leading-snug">{{ mode.hint }}</span>
+                                <span
+                                    class="absolute right-3 top-3.5 w-4 h-4 rounded-full grid place-items-center"
+                                    :class="form.mode === mode.value ? 'bg-slate-900 text-white' : 'shadow-[inset_0_0_0_1.5px_var(--color-slate-300)]'"
+                                    aria-hidden="true"
+                                >
+                                    <Icon v-if="form.mode === mode.value" name="check" :size="10" :stroke="3" />
+                                </span>
+                            </label>
+                        </div>
+                        <p v-if="form.errors.mode" class="mt-1.5 text-sm text-red-600">{{ form.errors.mode }}</p>
+                    </fieldset>
 
                     <div class="grid gap-4 sm:grid-cols-2">
                         <FormField v-if="asks('effective_date')" label="Date d’effet" required :error="form.errors.effective_date">
@@ -204,15 +245,16 @@ function submit() {
                         </FormField>
                     </div>
 
-                    <p v-if="['suspension', 'cancellation_request'].includes(form.type)" class="text-sm text-amber-700">
-                        La plateforme ASACI applique cet avenant dès l’envoi.
-                    </p>
-                    <div class="flex justify-end">
+                    <div class="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+                        <p v-if="appliedOnSubmission" class="flex items-center gap-2 text-sm text-amber-700">
+                            <Icon name="alert" :size="16" /> La plateforme ASACI applique cet avenant dès l’envoi.
+                        </p>
+                        <span v-else />
                         <button type="submit" :class="[primaryButton, 'w-full sm:w-auto']" :disabled="form.processing">
-                            {{ form.processing ? 'Envoi en cours…' : ['suspension', 'cancellation_request'].includes(form.type) ? 'Envoyer à ASACI' : 'Calculer la prime' }}
+                            {{ form.processing ? 'Envoi en cours…' : appliedOnSubmission ? 'Envoyer à ASACI' : 'Calculer la prime' }}
                         </button>
                     </div>
-                </template>
+                </section>
             </form>
         </div>
     </DashboardLayout>

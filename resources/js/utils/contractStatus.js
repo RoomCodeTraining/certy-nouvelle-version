@@ -33,3 +33,17 @@ export function contractStatusBadgeClass(status) {
         return "bg-red-100 text-red-800";
     return "bg-slate-100 text-slate-800";
 }
+
+/** Ton du point de statut (StatusDot) d'un contrat. */
+export const CONTRACT_STATUS_TONES = {
+    active: "ok",
+    validated: "ok",
+    draft: "off",
+    suspended: "wait",
+    cancelled: "bad",
+    expired: "off",
+};
+
+export function contractStatusTone(status) {
+    return CONTRACT_STATUS_TONES[status] ?? "off";
+}

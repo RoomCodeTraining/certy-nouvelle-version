@@ -15,6 +15,11 @@ const props = defineProps({
         type: String,
         default: '',
     },
+    /** Fil d'Ariane seul : le titre est porté par l'en-tête de la fiche (DetailHero). */
+    crumbsOnly: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const displayTitle = computed(() => {
@@ -29,7 +34,8 @@ const displayTitle = computed(() => {
         <div class="min-w-0">
             <nav
                 v-if="breadcrumbs.length > 1"
-                class="flex items-center gap-1.5 text-[13px] text-slate-500 mb-2"
+                class="flex items-center gap-1.5 text-[13px] text-slate-500"
+                :class="crumbsOnly ? '' : 'mb-2'"
                 aria-label="Fil d'Ariane"
             >
                 <template v-for="(crumb, i) in breadcrumbs" :key="i">
@@ -44,7 +50,7 @@ const displayTitle = computed(() => {
                     <span v-else class="text-slate-700 truncate" aria-current="page">{{ crumb.label }}</span>
                 </template>
             </nav>
-            <h1 class="text-2xl sm:text-[28px] leading-tight font-semibold text-slate-900 tracking-[-0.03em] truncate">
+            <h1 v-if="!crumbsOnly" class="text-2xl sm:text-[28px] leading-tight font-semibold text-slate-900 tracking-[-0.03em] truncate">
                 {{ displayTitle }}
             </h1>
             <p v-if="$slots.subtitle" class="mt-1.5 text-[15px] text-slate-600">
