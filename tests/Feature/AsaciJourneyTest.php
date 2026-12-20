@@ -335,26 +335,85 @@ class AsaciJourneyTest extends TestCase
             ['id' => 'COM-OLD', 'accrualDate' => now()->subMonths(2)->toIso8601String(), 'contractId' => 'CTR-1', 'baseAmount' => 1, 'commissionAmount' => 1, 'netAmount' => 1, 'status' => 'PAID'],
         ];
 
-        // Le producteur ne voit que la sienne, sur le mois.
-        $this->actingAs($this->user)->get('/commissions')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('Finance/Commissions')
-            ->where('error', null)
-            ->where('totals', ['base' => 50000, 'commission' => 6250, 'tax' => 469, 'net' => 5781, 'count' => 1])
-            ->where('commissions.data.0.policy_number', 'POL-1')
-            ->where('commissions.data.0.status_label', 'Intégrée')
-            ->where('producers', []));
+        // Mes commissions est réservée à l'administrateur principal.
+        $this->actingAs($this->user)->get('/commissions')->assertForbidden();
         $this->assertSame($this->user->id, $contract->created_by_id);
 
-        // L'administrateur du cabinet voit tout, y compris la commission non rattachée, et filtre par statut.
+        // L'administrateur du cabinet voit tout, y compris la commission non rattachée, et filtre par producteur et statut.
         $admin = User::factory()->create(['is_root' => true]);
         $admin->organizations()->attach($this->organization->id, ['role' => 'admin']);
         $this->actingAs($admin)->get('/commissions')->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Finance/Commissions')
+            ->where('error', null)
             ->where('totals.net', 9481)
             ->where('summary.all', 2)
             ->where('summary.PAID', 1));
+        $this->get("/commissions?user_id={$this->user->id}")->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('totals', ['base' => 50000, 'commission' => 6250, 'tax' => 469, 'net' => 5781, 'count' => 1])
+            ->where('commissions.data.0.policy_number', 'POL-1')
+            ->where('commissions.data.0.status_label', 'Intégrée'));
         $this->get('/commissions?status=PAID')->assertInertia(fn (AssertableInertia $page) => $page
             ->where('totals.count', 1)
             ->where('commissions.data.0.producer', null));
+    }
+
+    public function test_commissions_are_shared_with_offices_and_producers_at_the_rates_set_by_the_main_administrator(): void
+    {
+        $this->issuedContract(['created_by_id' => $this->user->id]);
+        $this->user->forceFill(['name' => 'Yao Brou', 'office_code' => 'BUR-1', 'commission_share_rate' => 50])->save();
+        $officeAdmin = User::factory()->create(['name' => 'Awa Koné', 'office_code' => 'bur-1', 'user_role_code' => 'office_admin']);
+        $officeAdmin->organizations()->attach($this->organization->id, ['role' => 'member']);
+        $admin = User::factory()->create(['is_root' => true]);
+        $admin->organizations()->attach($this->organization->id, ['role' => 'admin']);
+        $this->platform['commissions'] = [
+            ['id' => 'COM-1', 'accrualDate' => now()->toIso8601String(), 'contractId' => 'CTR-1', 'policyNumber' => 'POL-1', 'endorsementCode' => 'AFFAIRE_NOUVELLE',
+                'subscriberName' => 'KOUASSI Jean', 'baseAmount' => 50000, 'rate' => 12.5, 'commissionAmount' => 6250, 'taxAmount' => 469, 'netAmount' => 5781, 'status' => 'INTEGRATED'],
+            ['id' => 'COM-2', 'accrualDate' => now()->toIso8601String(), 'contractId' => 'AUTRE', 'baseAmount' => 40000, 'commissionAmount' => 4000, 'netAmount' => 3700, 'status' => 'PAID'],
+        ];
+
+        // Tant que le bureau n'a pas de taux, rien n'est dû.
+        $this->actingAs($this->user)->get('/commissions/part')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Finance/CommissionShare')
+            ->where('mode', 'producer')
+            ->where('office', ['name' => 'BUR-1', 'rate' => null])
+            ->where('totals.commission', 6250)
+            ->where('totals.share', 0));
+
+        // Seul l'administrateur principal fixe les taux.
+        $this->actingAs($officeAdmin)->get('/commissions')->assertForbidden();
+        $this->get('/commissions/taux')->assertForbidden();
+        $this->put('/commissions/taux/bureaux', ['office' => 'BUR-1', 'rate' => 40])->assertForbidden();
+
+        $this->actingAs($admin)->put('/commissions/taux/bureaux', ['office' => 'BUR-1', 'rate' => 40])->assertSessionHas('success', 'Taux de BUR-1 fixé à 40 %.');
+        $this->put("/commissions/taux/utilisateurs/{$this->user->id}", ['rate' => 150])->assertSessionHasErrors(['rate' => 'Le taux ne peut pas dépasser 100 %.']);
+        $this->get('/commissions/part')->assertRedirect('/commissions/taux');
+
+        // Le bureau reçoit 40 % de la commission (2 500), le producteur 50 % de la part du bureau (1 250).
+        $this->get('/commissions/taux')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Finance/CommissionRates')
+            ->where('totals', ['commission' => 10250, 'shared' => 2500, 'unattributed' => 4000, 'unattributed_count' => 1])
+            ->where('offices.0.key', 'bur-1')
+            ->where('offices.0.name', 'BUR-1')
+            ->where('offices.0.rate', 40)
+            ->where('offices.0.share', 2500)
+            ->where('offices.0.users.1.name', $this->user->name)
+            ->where('offices.0.users.1.share', 1250));
+
+        // L'administrateur représentation voit la prime, la commission et la part de son bureau, sans le taux ASACI.
+        $this->actingAs($officeAdmin)->get('/commissions/part')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('mode', 'office')
+            ->where('office.rate', 40)
+            ->where('totals', ['count' => 1, 'base' => 50000, 'commission' => 6250, 'office_share' => 2500, 'allocated' => 1250])
+            ->where('producers.0', ['user_id' => $this->user->id, 'name' => $this->user->name, 'count' => 1, 'base' => 50000, 'commission' => 6250, 'rate' => 50, 'share' => 1250]));
+
+        // Le producteur voit la commission générée et sa part : 20 % de la commission.
+        $this->actingAs($this->user)->get('/commissions/part')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('totals', ['count' => 1, 'commission' => 6250, 'share' => 1250, 'effective_rate' => 20])
+            ->where('commissions.0.share', 1250)
+            ->missing('commissions.0.rate'));
+
+        $this->actingAs($admin)->put("/commissions/taux/utilisateurs/{$this->user->id}", ['rate' => null])->assertSessionHas('success');
+        $this->assertNull($this->user->fresh()->commission_share_rate);
     }
 
     public function test_quote_pdf_comes_from_the_platform_with_a_local_fallback(): void

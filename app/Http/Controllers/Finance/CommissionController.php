@@ -15,7 +15,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Mes commissions : commissions ASACI du mois, de la prime nette de base au net à percevoir.
+ * Mes commissions : commissions ASACI du cabinet sur le mois, de la prime nette de base au net à percevoir.
+ * Réservé à l'administrateur principal ; les autres voient leur part (CommissionShareController).
  */
 class CommissionController extends Controller
 {
@@ -24,19 +25,16 @@ class CommissionController extends Controller
     public function index(Request $request, AsaciCommissions $commissions): Response
     {
         $user = $request->user();
+        abort_unless($user->isRoot(), 403);
         $month = preg_match('/^\d{4}-\d{2}$/', (string) $request->input('month')) ? (string) $request->input('month') : now()->format('Y-m');
         $from = CarbonImmutable::parse("{$month}-01")->startOfMonth();
         $status = array_key_exists(strtoupper((string) $request->input('status')), AsaciCommissions::STATUS_LABELS) ? strtoupper((string) $request->input('status')) : '';
-        $team = $user->visibleProducers();
         $producerId = $request->integer('user_id') ?: null;
 
         $props = [
             'filters' => ['month' => $month, 'status' => $status, 'user_id' => $producerId ? (string) $producerId : ''],
             'statuses' => collect(AsaciCommissions::STATUS_LABELS)->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])->values(),
-            // Seuls ceux qui voient d'autres producteurs ont le filtre par producteur.
-            'producers' => $team === null || $user->isOfficeAdmin()
-                ? ($team ?? User::query())->orderBy('name')->get(['id', 'name'])->map(fn (User $producer): array => ['value' => (string) $producer->id, 'label' => $producer->name])
-                : [],
+            'producers' => User::query()->orderBy('name')->get(['id', 'name'])->map(fn (User $producer): array => ['value' => (string) $producer->id, 'label' => $producer->name]),
             'error' => null,
         ];
 
