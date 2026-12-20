@@ -657,15 +657,18 @@ class AsaciJourneyTest extends TestCase
         $this->actingAs($other)->postJson("/asaci-requests/{$request->id}/simulate", [])->assertForbidden();
     }
 
-    public function test_a_vehicle_without_bns_cannot_get_one(): void
+    public function test_a_zero_bns_cap_does_not_block_the_bns(): void
     {
+        // Deux-roues et engins de chantier ouvrent aussi droit au BNS : un plafond de 0 n'en est pas un.
         $this->platform['bns_max'] = 0;
         $this->actingAs($this->user)->get('/contracts/create');
         $this->post('/contracts', $this->newBusiness())->assertSessionHasNoErrors();
         $request = AsaciRequest::sole();
 
-        $this->put("/asaci-requests/{$request->id}/cover", ['bns_rate' => 5])->assertSessionHasErrors(['bns_rate' => 'Ce véhicule n’ouvre pas droit au BNS.']);
-        Http::assertNotSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/bns-rate'));
+        $this->assertNull(app(AsaciNewBusiness::class)->options($request->fresh())['max_bns']);
+
+        $this->put("/asaci-requests/{$request->id}/cover", ['bns_rate' => 5])->assertSessionHasNoErrors();
+        Http::assertSent(fn (HttpRequest $http): bool => $http->method() === 'PATCH' && str_ends_with($http->url(), '/tarification/CTR-1/bns-rate') && $http->data() === ['bnsRate' => 5]);
     }
 
     public function test_retired_screens_are_gone(): void
