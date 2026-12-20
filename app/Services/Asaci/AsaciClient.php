@@ -498,8 +498,8 @@ class AsaciClient
     }
 
     /**
-     * Taux BNS maximal (bonus pour non-sinistre, en %) de la proposition, selon ses véhicules : 0 quand aucun n'y a
-     * droit (catégorie 05 par exemple) ; null si la plateforme n'en donne pas.
+     * Taux BNS maximal (bonus pour non-sinistre, en %) de la proposition, selon ses véhicules, tel que la plateforme le
+     * donne (0 compris) ; null si elle n'en donne pas.
      *
      * @throws AsaciException
      */

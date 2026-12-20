@@ -196,7 +196,7 @@ class AsaciRequestController extends Controller
             'in' => 'Ce choix n’est pas proposé pour ce véhicule.',
             'discount_rate.max' => 'Réduction limitée à :max % par la compagnie.',
             'accessory_rate.max' => 'Accessoire limité à :max % par la compagnie.',
-            'bns_rate.max' => ($options['max_bns'] ?? null) === 0.0 ? 'Ce véhicule n’ouvre pas droit au BNS.' : 'BNS limité à :max % pour ce véhicule.',
+            'bns_rate.max' => 'BNS limité à :max % pour ce véhicule.',
             'numeric' => 'Indiquez un pourcentage.',
             'min' => 'Indiquez un pourcentage positif.',
         ]);

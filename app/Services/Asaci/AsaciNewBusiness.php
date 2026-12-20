@@ -114,16 +114,18 @@ class AsaciNewBusiness
     }
 
     /**
-     * Plafond BNS de la proposition ; s'il ne peut pas être lu, le formulaire reste utilisable et la plateforme
-     * borne elle-même le taux.
+     * Plafond BNS de la proposition. Tous les engins (deux-roues et engins de chantier compris) ouvrent droit au BNS :
+     * un plafond nul, absent ou illisible laisse le champ ouvert, et la plateforme borne elle-même le taux.
      */
     private function bnsMaxRate(AsaciRequest $request): ?float
     {
         try {
-            return $this->client->forCompany($request->company)->bnsMaxRate(self::contractId($request));
+            $maxRate = $this->client->forCompany($request->company)->bnsMaxRate(self::contractId($request));
         } catch (AsaciException) {
             return null;
         }
+
+        return $maxRate > 0 ? $maxRate : null;
     }
 
     /**

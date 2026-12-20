@@ -25,8 +25,7 @@ const form = useForm({
 });
 
 const hint = (rate) => (rate == null ? '' : `${rate} % maximum.`);
-const noBns = props.options.max_bns === 0;
-const bnsHint = noBns ? 'Ce véhicule n’ouvre pas droit au BNS.' : `Bonus pour non-sinistre, sur la responsabilité civile.${props.options.max_bns == null ? '' : ` ${props.options.max_bns} % maximum.`}`;
+const bnsHint = `Bonus pour non-sinistre, sur la responsabilité civile.${props.options.max_bns == null ? '' : ` ${props.options.max_bns} % maximum.`}`;
 
 function submit() {
     form.put(route('asaci-requests.cover', props.requestId), {
@@ -46,7 +45,7 @@ function submit() {
 
         <div class="grid gap-4 sm:grid-cols-2">
             <FormField label="BNS (%)" :hint="bnsHint" :error="form.errors.bns_rate">
-                <input v-model="form.bns_rate" type="number" min="0" :max="options.max_bns ?? 100" step="0.01" placeholder="0" :disabled="noBns" :class="inputClass" />
+                <input v-model="form.bns_rate" type="number" min="0" :max="options.max_bns ?? 100" step="0.01" placeholder="0" :class="inputClass" />
             </FormField>
             <FormField label="Réduction commerciale (%)" :hint="hint(options.max_discount)" :error="form.errors.discount_rate">
                 <input v-model="form.discount_rate" type="number" min="0" :max="options.max_discount ?? 100" step="0.01" placeholder="0" :class="inputClass" />
