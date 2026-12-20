@@ -13,6 +13,7 @@ use App\Http\Controllers\ContractController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalController;
 use App\Http\Controllers\Finance\CommissionController;
+use App\Http\Controllers\Finance\CommissionShareController;
 use App\Http\Controllers\Finance\CommissionWalletController;
 use App\Http\Controllers\Finance\PaymentController;
 use App\Http\Controllers\RedirectController;
@@ -121,9 +122,15 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
         Route::get('/bordereaux/{bordereau}/excel', [BordereauController::class, 'excel'])->name('bordereaux.excel');
     });
 
-    // Encaissements et commissions : chacun les siens, son bureau pour l'administrateur représentation, tout pour le root
+    // Encaissements : chacun les siens, son bureau pour l'administrateur représentation, tout pour le root
     Route::get('/encaissements', [PaymentController::class, 'index'])->name('payments.index');
+    // Commissions ASACI du cabinet et taux de rétrocession : administrateur principal
     Route::get('/commissions', [CommissionController::class, 'index'])->name('commissions.index');
+    Route::get('/commissions/taux', [CommissionShareController::class, 'rates'])->name('commissions.rates');
+    Route::put('/commissions/taux/bureaux', [CommissionShareController::class, 'updateOffice'])->name('commissions.rates.office');
+    Route::put('/commissions/taux/utilisateurs/{user}', [CommissionShareController::class, 'updateUser'])->name('commissions.rates.user');
+    // Part des commissions : son bureau pour l'administrateur représentation, la sienne pour le producteur
+    Route::get('/commissions/part', [CommissionShareController::class, 'share'])->name('commissions.share');
     // Retrait des commissions : administrateur principal (BROKER_ADMIN sur la plateforme ASACI)
     Route::get('/commissions/retraits', [CommissionWalletController::class, 'index'])->name('commissions.wallet');
     Route::post('/commissions/retraits', [CommissionWalletController::class, 'storeWithdrawal'])->name('commissions.withdrawals.store');

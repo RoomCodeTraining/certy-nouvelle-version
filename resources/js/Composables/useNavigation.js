@@ -49,9 +49,15 @@ export function useNavigation() {
                 label: 'Finances',
                 items: [
                     { href: '/encaissements', label: 'Encaissements', icon: 'card' },
-                    { href: '/commissions', label: 'Mes commissions', icon: 'percent', exact: true },
-                    // Le portefeuille est celui du cabinet : seul l'administrateur principal en retire les commissions.
-                    ...(isRoot.value ? [{ href: '/commissions/retraits', label: 'Retrait de commissions', icon: 'withdraw' }] : []),
+                    // Les commissions ASACI et le portefeuille sont ceux du cabinet : réservés à l'administrateur principal,
+                    // qui fixe les taux de rétrocession. Les autres voient leur part (celle du bureau pour l'administrateur représentation).
+                    ...(isRoot.value
+                        ? [
+                              { href: '/commissions', label: 'Mes commissions', icon: 'percent', exact: true },
+                              { href: '/commissions/taux', label: 'Taux de rétrocession', icon: 'users' },
+                              { href: '/commissions/retraits', label: 'Retrait de commissions', icon: 'withdraw' },
+                          ]
+                        : [{ href: '/commissions/part', label: user.value.is_office_admin ? 'Commissions du bureau' : 'Ma part des commissions', icon: 'percent' }]),
                 ],
             },
             {
