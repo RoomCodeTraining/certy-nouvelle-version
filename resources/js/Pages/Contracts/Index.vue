@@ -115,6 +115,7 @@ const columns = [
     { key: 'deal_type', label: 'Affaire', getValue: (row) => contractDealTypeLabel(row), cellClass: 'whitespace-nowrap' },
     { key: 'company', label: 'Compagnie' },
     { key: 'period', label: 'Période', sortKey: 'end_date', cellClass: 'whitespace-nowrap' },
+    { key: 'created_at', label: 'Créé le', sortKey: 'created_at', getValue: (row) => formatDate(row.created_at), cellClass: 'whitespace-nowrap text-slate-600' },
     {
         key: 'prime_ttc',
         label: 'Prime TTC',
@@ -389,6 +390,7 @@ function cancel(contract, label) {
                                 <span class="text-xs" :class="expiresSoon(row.end_date, row.status) ? 'text-amber-700' : 'text-slate-500'">
                                     → {{ formatDate(row.end_date) }}
                                 </span>
+                                <span class="text-xs text-slate-500">Créé le {{ formatDate(row.created_at) }}</span>
                             </span>
                         </span>
                         <span class="text-sm font-medium tabular-nums whitespace-nowrap">
