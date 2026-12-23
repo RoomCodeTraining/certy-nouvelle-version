@@ -262,7 +262,7 @@ class AsaciContracts
     }
 
     /**
-     * @return list<array{id: string, name: string, url: string, attestation: bool, kind: 'attestation'|'brown_card'|'document', number: ?string}>
+     * @return list<array{id: string, name: string, url: string, attestation: bool, kind: 'attestation'|'brown_card'|'receipt'|'document', number: ?string}>
      *
      * @throws AsaciException
      */
@@ -286,12 +286,75 @@ class AsaciContracts
             ? self::listOrNone(fn (): array => $client->endorsementDocuments((string) $contract->asaci_endorsement_id))
             : self::listOrNone(fn (): array => $client->contractDocuments($asaciId));
 
+        $documents = collect($files)
+            ->filter(fn (array $item): bool => filled($item['id'] ?? null) && filled($item['file'] ?? null))
+            ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => (string) ($item['name'] ?? basename((string) $item['id'])), 'url' => (string) $item['file'], 'attestation' => false, 'kind' => self::isReceipt($item) ? 'receipt' : 'document', 'number' => null]);
+        // Un reçu déjà dans le dossier du contrat suffit ; sinon, celui que porte le paiement, s'il y en a un.
+        $receipts = $documents->contains(fn (array $document): bool => $document['kind'] === 'receipt') ? [] : $this->paymentReceipts($client, $contract);
+
         return $attestations
-            ->concat(collect($files)
-                ->filter(fn (array $item): bool => filled($item['id'] ?? null) && filled($item['file'] ?? null))
-                ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => (string) ($item['name'] ?? basename((string) $item['id'])), 'url' => (string) $item['file'], 'attestation' => false, 'kind' => 'document', 'number' => null]))
+            ->concat($receipts)
+            ->concat($documents)
             ->values()
             ->all();
+    }
+
+    /** Statuts d'un paiement abouti sur la plateforme : son reçu, s'il en a un, se montre avec les documents. */
+    private const PAID_STATUSES = ['PAID', 'SUCCESS', 'SUCCESSFUL', 'SUCCEEDED', 'COMPLETED', 'CONFIRMED', 'VALIDATED'];
+
+    /**
+     * Reçus des paiements aboutis (affaire nouvelle ou avenant), quand la plateforme en joint le lien au paiement.
+     * Une plateforme qui ne répond pas n'empêche pas d'afficher les autres documents.
+     *
+     * @return list<array{id: string, name: string, url: string, attestation: false, kind: 'receipt', number: ?string}>
+     */
+    private function paymentReceipts(AsaciClient $client, Contract $contract): array
+    {
+        try {
+            $payments = $contract->asaci_endorsement_id
+                ? $client->endorsementPayments((string) $contract->asaci_endorsement_id)
+                : $client->contractPayments((string) $contract->asaci_id);
+        } catch (AsaciException) {
+            return [];
+        }
+
+        return collect($payments)
+            ->filter(fn (mixed $payment): bool => is_array($payment) && in_array(strtoupper((string) ($payment['status'] ?? '')), self::PAID_STATUSES, true))
+            ->map(fn (array $payment): ?array => ($url = self::receiptLink($payment)) === null ? null : [
+                'id' => 'receipt-'.($payment['id'] ?? $payment['paymentReference'] ?? substr(hash('sha256', $url), 0, 16)),
+                'name' => trim('Reçu de paiement '.($payment['paymentReference'] ?? '')),
+                'url' => $url,
+                'attestation' => false,
+                'kind' => 'receipt',
+                'number' => isset($payment['paymentReference']) ? (string) $payment['paymentReference'] : null,
+            ])
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Le lien du reçu joint à un paiement, sous l'une des clés où la plateforme peut le placer.
+     *
+     * @param  array<string, mixed>  $payment
+     */
+    private static function receiptLink(array $payment): ?string
+    {
+        return collect(['receiptUrl', 'receiptLink', 'receiptFileUrl', 'receiptDocumentUrl', 'receipt.url', 'receipt.file', 'receipt.documentUrl', 'receipt', 'invoiceUrl'])
+            ->map(fn (string $key): mixed => data_get($payment, $key))
+            ->first(fn (mixed $value): bool => is_string($value) && str_starts_with($value, 'https://'));
+    }
+
+    /**
+     * Un document du dossier du contrat qui est le reçu (ou la quittance) du paiement.
+     *
+     * @param  array<string, mixed>  $document
+     */
+    private static function isReceipt(array $document): bool
+    {
+        return (bool) preg_match('/re[çc]u|receipt|quittance/iu', implode(' ', array_filter([
+            $document['name'] ?? null, $document['type'] ?? null, $document['documentType'] ?? null, $document['category'] ?? null,
+        ], 'is_string')));
     }
 
     /**

@@ -819,6 +819,34 @@ class AsaciJourneyTest extends TestCase
             ->loadDeferredProps(fn (AssertableInertia $reload) => $reload->count('asaciDocuments', 1)));
     }
 
+    public function test_payment_receipt_is_shown_with_the_documents_when_the_platform_provides_one(): void
+    {
+        $contract = $this->issuedContract();
+        $this->platform['payments'] = [
+            ['id' => 'P0', 'status' => 'EXPIRED', 'paymentReference' => 'PAY-0', 'receiptUrl' => 'https://files.test/old.pdf'],
+            ['id' => 'P1', 'status' => 'PAID', 'paymentReference' => 'PAY-1', 'receiptUrl' => 'https://files.test/receipt.pdf'],
+        ];
+        $this->actingAs($this->user)->get("/contracts/{$contract->id}")->assertInertia(fn (AssertableInertia $page) => $page
+            ->loadDeferredProps(fn (AssertableInertia $reload) => $reload
+                ->count('asaciDocuments', 2)
+                ->where('asaciDocuments.1', ['id' => 'receipt-P1', 'name' => 'Reçu de paiement PAY-1', 'kind' => 'receipt'])));
+        $this->get("/contracts/{$contract->id}/asaci-document?document=receipt-P1")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        Http::assertSent(fn (HttpRequest $http): bool => $http->url() === 'https://files.test/receipt.pdf');
+
+        // Une quittance déjà dans le dossier du contrat suffit : le reçu du paiement n'est pas ajouté.
+        $this->platform['documents'] = [['id' => 'Q1', 'name' => 'Quittance.pdf', 'file' => 'https://files.test/q1.pdf']];
+        $this->get("/contracts/{$contract->id}")->assertInertia(fn (AssertableInertia $page) => $page
+            ->loadDeferredProps(fn (AssertableInertia $reload) => $reload
+                ->count('asaciDocuments', 2)
+                ->where('asaciDocuments.1', ['id' => 'Q1', 'name' => 'Quittance.pdf', 'kind' => 'receipt'])));
+
+        // Pas de reçu fourni : rien de plus que l'attestation.
+        $this->platform['documents'] = [];
+        $this->platform['payments'] = [['id' => 'P1', 'status' => 'PAID', 'paymentReference' => 'PAY-1']];
+        $this->get("/contracts/{$contract->id}")->assertInertia(fn (AssertableInertia $page) => $page
+            ->loadDeferredProps(fn (AssertableInertia $reload) => $reload->count('asaciDocuments', 1)));
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      */
@@ -942,7 +970,7 @@ class AsaciJourneyTest extends TestCase
                 $path === '/endorsements/CTR-1' => Http::response(['id' => 'END-1']),
                 $path === '/endorsements/END-1' => Http::response(['endorsement' => $this->platform['endorsement']]),
                 $path === '/attestations/contract/CTR-1' => Http::response($this->platform['attestations'] ?? [['id' => 'A1', 'attestationNumber' => 'ATT-1', 'documentUrl' => 'https://files.test/a1.pdf', 'issuedDate' => '2026-01-01']]),
-                str_ends_with($path, '/documents') => Http::response([]),
+                str_ends_with($path, '/documents') => Http::response($this->platform['documents'] ?? []),
                 default => Http::response([]),
             };
         });
