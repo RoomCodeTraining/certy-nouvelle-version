@@ -205,15 +205,16 @@ class AsaciContracts
     }
 
     /**
-     * Documents du contrat sur la plateforme, attestation comprise.
+     * Documents du contrat sur la plateforme, attestation comprise. Leur nature (attestation CIMA, carte brune CEDEAO
+     * ou autre document) permet à la fiche d'afficher les deux documents officiels côte à côte.
      *
-     * @return list<array{id: string, name: string}>
+     * @return list<array{id: string, name: string, kind: 'attestation'|'brown_card'|'document'}>
      *
      * @throws AsaciException
      */
     public function documents(Contract $contract): array
     {
-        return array_map(fn (array $document): array => ['id' => $document['id'], 'name' => $document['name']], $this->files($contract));
+        return array_map(fn (array $document): array => ['id' => $document['id'], 'name' => $document['name'], 'kind' => $document['kind']], $this->files($contract));
     }
 
     /**
@@ -236,7 +237,7 @@ class AsaciContracts
     }
 
     /**
-     * @return list<array{id: string, name: string, url: string, attestation: bool}>
+     * @return list<array{id: string, name: string, url: string, attestation: bool, kind: 'attestation'|'brown_card'|'document'}>
      *
      * @throws AsaciException
      */
@@ -253,6 +254,7 @@ class AsaciContracts
                 'name' => trim((self::isBrownCard($item) ? 'Carte brune CEDEAO ' : 'Attestation ').($item['attestationNumber'] ?? '')),
                 'url' => (string) $item['documentUrl'],
                 'attestation' => ! self::isBrownCard($item),
+                'kind' => self::isBrownCard($item) ? 'brown_card' : 'attestation',
             ]);
         $files = $contract->asaci_endorsement_id
             ? self::listOrNone(fn (): array => $client->endorsementDocuments((string) $contract->asaci_endorsement_id))
@@ -261,7 +263,7 @@ class AsaciContracts
         return $attestations
             ->concat(collect($files)
                 ->filter(fn (array $item): bool => filled($item['id'] ?? null) && filled($item['file'] ?? null))
-                ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => (string) ($item['name'] ?? basename((string) $item['id'])), 'url' => (string) $item['file'], 'attestation' => false]))
+                ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => (string) ($item['name'] ?? basename((string) $item['id'])), 'url' => (string) $item['file'], 'attestation' => false, 'kind' => 'document']))
             ->values()
             ->all();
     }

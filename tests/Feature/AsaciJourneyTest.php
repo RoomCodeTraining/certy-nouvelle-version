@@ -583,7 +583,7 @@ class AsaciJourneyTest extends TestCase
         $this->assertSame(['ATT-1', 'CB-1'], [$contract->attestation_number, $contract->metadata['brown_card_number'] ?? null]);
         $this->get("/contracts/{$contract->id}")->assertInertia(fn (AssertableInertia $page) => $page
             ->loadDeferredProps(fn (AssertableInertia $reload) => $reload
-                ->where('asaciDocuments', [['id' => 'A1', 'name' => 'Attestation ATT-1'], ['id' => 'B1', 'name' => 'Carte brune CEDEAO CB-1']])));
+                ->where('asaciDocuments', [['id' => 'A1', 'name' => 'Attestation ATT-1', 'kind' => 'attestation'], ['id' => 'B1', 'name' => 'Carte brune CEDEAO CB-1', 'kind' => 'brown_card']])));
 
         // Sans document précisé, c'est l'attestation CIMA ; la carte brune se télécharge à part.
         $this->get("/contracts/{$contract->id}/asaci-document")->assertOk();
@@ -591,6 +591,10 @@ class AsaciJourneyTest extends TestCase
         $this->get("/contracts/{$contract->id}/asaci-document?document=B1")->assertOk();
         Http::assertSent(fn (HttpRequest $http): bool => $http->url() === 'https://files.test/b1.pdf');
         Http::assertNotSent(fn (HttpRequest $http): bool => $http->url() === 'https://files.test/b0.pdf');
+
+        // L'aperçu de la fiche reçoit le refus en JSON (et non une redirection vers la fiche).
+        $this->getJson("/contracts/{$contract->id}/asaci-document?document=B0&preview=1")->assertStatus(502)->assertJsonStructure(['message']);
+        $this->get("/contracts/{$contract->id}/asaci-document?document=B0")->assertRedirect("/contracts/{$contract->id}");
     }
 
     public function test_requests_and_contracts_of_another_user_are_hidden(): void
