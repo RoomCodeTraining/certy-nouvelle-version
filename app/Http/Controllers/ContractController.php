@@ -21,6 +21,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -28,6 +30,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class ContractController extends Controller
 {
@@ -437,6 +440,61 @@ class ContractController extends Controller
         return response($file['response']->body(), 200, [
             'Content-Type' => $type,
             'Content-Disposition' => 'inline; filename="'.$name.'.'.$extension.'"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
+     * Carte brune CEDEAO d'une attestation du contrat, servie par le service CEDEAO (EATCI BNICB). En aperçu
+     * (preview=1, chargé par la fiche), le fichier est toujours servi ici et un refus revient en JSON.
+     */
+    public function cedeaoCard(Request $request, Contract $contract, AsaciContracts $contracts, ExternalService $external): HttpResponse|RedirectResponse
+    {
+        $this->authorizeContract($request, $contract);
+        abort_unless($contract->isFromAsaci(), 404);
+        $number = (string) $request->query('attestation', '');
+        abort_if($number === '', 404);
+        $preview = $request->boolean('preview');
+        $refuse = fn (string $message): HttpResponse|RedirectResponse => $preview
+            ? response()->json(['message' => $message], 502)
+            : redirect()->route('contracts.show', $contract)->with('error', $message);
+
+        try {
+            // Seules les attestations de ce contrat : jamais la carte brune d'un autre. Celle déjà connue du contrat
+            // évite un appel à la plateforme.
+            if ($number !== $contract->attestation_number) {
+                abort_unless(in_array($number, $contracts->attestationNumbers($contract), true), 404);
+            }
+            $card = $external->cedeaoCard($number);
+
+            // Lien direct : suivi au téléchargement ; en aperçu, le fichier est relu ici pour s'afficher dans la page.
+            if ($card['url'] !== null && $preview) {
+                $file = Http::timeout(30)->get($card['url']);
+                $type = strtok((string) ($file->header('Content-Type') ?: 'application/pdf'), ';');
+                $card = $file->successful() && $file->body() !== ''
+                    ? ['url' => null, 'body' => $file->body(), 'type' => $type, 'extension' => str_starts_with($type, 'image/') ? substr($type, 6) : 'pdf', 'message' => null]
+                    : ['url' => null, 'body' => null, 'type' => null, 'extension' => null, 'message' => 'Carte brune CEDEAO indisponible pour le moment. Réessayez dans un instant.'];
+            }
+        } catch (AsaciException $exception) {
+            return $refuse($exception->getMessage());
+        } catch (HttpExceptionInterface $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            Log::error('Téléchargement de la carte brune CEDEAO en échec', ['contract' => $contract->id, 'attestation' => $number, 'exception' => $exception]);
+
+            return $refuse('Carte brune CEDEAO indisponible pour le moment. Réessayez dans un instant.');
+        }
+
+        if ($card['url'] !== null) {
+            return redirect()->away($card['url']);
+        }
+        if ($card['body'] === null) {
+            return $refuse($card['message']);
+        }
+
+        return response($card['body'], 200, [
+            'Content-Type' => $card['type'],
+            'Content-Disposition' => 'inline; filename="carte-brune-cedeao-'.Str::slug($number).'.'.$card['extension'].'"',
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

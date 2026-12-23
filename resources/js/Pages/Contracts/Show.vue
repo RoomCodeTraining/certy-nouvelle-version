@@ -238,6 +238,10 @@ const reductionProfPct = computed(() => {
 /** Émis par la plateforme ASACI : le contrat ne change que par avenant. */
 const isAsaci = computed(() => !!props.contract?.asaci_id);
 
+/** Adresse d'un document : la carte brune lue sur le service CEDEAO a la sienne, d'après le numéro d'attestation. */
+const documentUrl = (item) =>
+    item.cedeao ? route("contracts.cedeao", props.contract.id, item.cedeao) : route("contracts.asaci-document", props.contract.id, item.id);
+
 /** Les deux documents officiels émis par la plateforme, affichés côte à côte : attestation CIMA et carte brune CEDEAO. */
 const officialDocuments = computed(() =>
     [
@@ -799,14 +803,14 @@ function markAttestationIssued(contract) {
                                         :key="official.kind"
                                         :label="official.label"
                                         :number="official.number"
-                                        :url="route('contracts.asaci-document', contract.id, official.document.id)"
+                                        :url="documentUrl(official.document)"
                                     />
                                 </div>
                                 <div class="grid sm:grid-cols-2 gap-2">
                                     <a
                                         v-for="item in asaciDocuments"
                                         :key="item.id"
-                                        :href="route('contracts.asaci-document', contract.id, item.id)"
+                                        :href="documentUrl(item)"
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         class="group flex items-center gap-3 rounded-xl p-3 shadow-[inset_0_0_0_1px_var(--color-slate-200)] hover:bg-slate-50"

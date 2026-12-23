@@ -787,6 +787,38 @@ class AsaciJourneyTest extends TestCase
         ];
     }
 
+    public function test_cedeao_brown_card_not_served_by_the_platform_is_read_on_the_cedeao_service(): void
+    {
+        config(['app.eatci_cedeao_api_url' => 'https://cedeao.test']);
+        $contract = $this->issuedContract(['cedeao_amount' => 1000]);
+        $this->actingAs($this->user)->get("/contracts/{$contract->id}")->assertInertia(fn (AssertableInertia $page) => $page
+            ->loadDeferredProps(fn (AssertableInertia $reload) => $reload
+                ->where('asaciDocuments.0', ['id' => 'A1', 'name' => 'Attestation ATT-1', 'kind' => 'attestation'])
+                ->where('asaciDocuments.1', ['id' => 'cedeao-A1', 'name' => 'Carte brune CEDEAO', 'kind' => 'brown_card', 'cedeao' => 'ATT-1'])));
+
+        // Fichier renvoyé tel quel, lien direct suivi (relu ici en aperçu), certificat imprimé (base64) servi en image.
+        $this->platform['cedeao']['ATT-1'] = Http::response('%PDF-1.4 CEDEAO', 200, ['Content-Type' => 'application/pdf']);
+        $this->get("/contracts/{$contract->id}/cedeao?attestation=ATT-1")->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')->assertHeader('Content-Disposition', 'inline; filename="carte-brune-cedeao-att-1.pdf"');
+        $this->platform['cedeao']['ATT-1'] = Http::response(['data' => ['download_link' => 'https://files.test/att-1.pdf']]);
+        $this->get("/contracts/{$contract->id}/cedeao?attestation=ATT-1")->assertRedirect('https://files.test/att-1.pdf');
+        $this->get("/contracts/{$contract->id}/cedeao?attestation=ATT-1&preview=1")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->platform['cedeao']['ATT-1'] = Http::response(['data' => ['printed_certificate' => 'data:image/png;base64,'.base64_encode('PNG')]]);
+        $this->get("/contracts/{$contract->id}/cedeao?attestation=ATT-1")->assertOk()->assertHeader('Content-Type', 'image/png');
+
+        // Pas encore émise : message sur le contrat, ou en JSON pour l'aperçu. Attestation d'un autre contrat : refusée.
+        unset($this->platform['cedeao']['ATT-1']);
+        $this->get("/contracts/{$contract->id}/cedeao?attestation=ATT-1")->assertRedirect("/contracts/{$contract->id}")->assertSessionHas('error', 'Certificat introuvable');
+        $this->get("/contracts/{$contract->id}/cedeao?attestation=ATT-1&preview=1")->assertStatus(502)->assertJson(['message' => 'Certificat introuvable']);
+        $this->get("/contracts/{$contract->id}/cedeao?attestation=ATT-AUTRE")->assertNotFound();
+        Http::assertNotSent(fn (HttpRequest $http): bool => str_ends_with($http->url(), '/related/ATT-AUTRE'));
+
+        // Sans carte brune dans la prime : pas de carte brune CEDEAO.
+        $contract->forceFill(['cedeao_amount' => 0])->save();
+        $this->get("/contracts/{$contract->id}")->assertInertia(fn (AssertableInertia $page) => $page
+            ->loadDeferredProps(fn (AssertableInertia $reload) => $reload->count('asaciDocuments', 1)));
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      */
@@ -864,6 +896,7 @@ class AsaciJourneyTest extends TestCase
             }
 
             return match (true) {
+                str_contains($http->url(), '/api/v1/certificates/related/') => $this->platform['cedeao'][basename($http->url())] ?? Http::response(['errors' => [['detail' => 'Certificat introuvable']]], 404),
                 str_starts_with($http->url(), 'https://files.test') => Http::response('%PDF-1.4', 200, ['Content-Type' => 'application/pdf']),
                 $path === '/lnk-broker-companies' => Http::response([['id' => 'LNK', 'brokerId' => 'BR', 'canCreateProposal' => true, 'maxReductionRate' => 10, 'company' => ['id' => 'CO', 'companyCode' => 'SIDAM', 'legalName' => 'SIDAM SA']]]),
                 $path === '/durations' => Http::response([['id' => 'D1', 'numberOfMonths' => 1], ['id' => 'D12', 'numberOfMonths' => 12]]),
