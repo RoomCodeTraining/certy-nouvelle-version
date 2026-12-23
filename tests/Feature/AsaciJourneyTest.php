@@ -601,6 +601,35 @@ class AsaciJourneyTest extends TestCase
         $this->assertSame(AsaciRequest::STATUS_QUOTED, $request->fresh()->status);
     }
 
+    public function test_brown_card_is_told_apart_from_the_cima_attestation(): void
+    {
+        $this->platform['attestations'] = [
+            ['id' => 'A1', 'attestationNumber' => 'ATT-1', 'attestationType' => 'CIMA_JAUNE', 'documentUrl' => 'https://files.test/a1.pdf', 'issuedDate' => '2026-01-01 10:00:00'],
+            // Émise après l'attestation CIMA : elle ne doit pas prendre sa place.
+            ['id' => 'B1', 'attestationNumber' => 'CB-1', 'attestationType' => ['code' => 'BROWN_CARD', 'label' => 'Carte brune'], 'documentUrl' => 'https://files.test/b1.pdf', 'issuedDate' => '2026-01-01 10:05:00'],
+            ['id' => 'B0', 'attestationNumber' => 'CB-0', 'type' => 'CEDEAO', 'status' => 'CANCELLED', 'documentUrl' => 'https://files.test/b0.pdf', 'issuedDate' => '2026-01-01 10:10:00'],
+        ];
+        $this->actingAs($this->user)->get('/contracts/create');
+        $this->post('/contracts', $this->newBusiness());
+        $this->post('/asaci-requests/'.AsaciRequest::sole()->id.'/accept');
+        $this->platform['paid'] = true;
+        $this->platform['contract'] = [...$this->platform['contract'], 'status' => 'ACTIVE', 'proposal' => false, 'policyNumber' => 'POL-1'];
+        $this->artisan('asaci:check-requests')->assertSuccessful();
+
+        $contract = Contract::sole();
+        $this->assertSame(['ATT-1', 'CB-1'], [$contract->attestation_number, $contract->metadata['brown_card_number'] ?? null]);
+        $this->get("/contracts/{$contract->id}")->assertInertia(fn (AssertableInertia $page) => $page
+            ->loadDeferredProps(fn (AssertableInertia $reload) => $reload
+                ->where('asaciDocuments', [['id' => 'A1', 'name' => 'Attestation ATT-1'], ['id' => 'B1', 'name' => 'Carte brune CEDEAO CB-1']])));
+
+        // Sans document précisé, c'est l'attestation CIMA ; la carte brune se télécharge à part.
+        $this->get("/contracts/{$contract->id}/asaci-document")->assertOk();
+        Http::assertSent(fn (HttpRequest $http): bool => $http->url() === 'https://files.test/a1.pdf');
+        $this->get("/contracts/{$contract->id}/asaci-document?document=B1")->assertOk();
+        Http::assertSent(fn (HttpRequest $http): bool => $http->url() === 'https://files.test/b1.pdf');
+        Http::assertNotSent(fn (HttpRequest $http): bool => $http->url() === 'https://files.test/b0.pdf');
+    }
+
     public function test_requests_and_contracts_of_another_user_are_hidden(): void
     {
         $contract = $this->issuedContract();
@@ -913,7 +942,7 @@ class AsaciJourneyTest extends TestCase
                 $path === '/contracts/CTR-1/endorsements' => Http::response($this->platform['endorsements']),
                 $path === '/endorsements/CTR-1' => Http::response(['id' => 'END-1']),
                 $path === '/endorsements/END-1' => Http::response(['endorsement' => $this->platform['endorsement']]),
-                $path === '/attestations/contract/CTR-1' => Http::response([['id' => 'A1', 'attestationNumber' => 'ATT-1', 'documentUrl' => 'https://files.test/a1.pdf', 'issuedDate' => '2026-01-01']]),
+                $path === '/attestations/contract/CTR-1' => Http::response($this->platform['attestations'] ?? [['id' => 'A1', 'attestationNumber' => 'ATT-1', 'documentUrl' => 'https://files.test/a1.pdf', 'issuedDate' => '2026-01-01']]),
                 str_ends_with($path, '/documents') => Http::response([]),
                 default => Http::response([]),
             };

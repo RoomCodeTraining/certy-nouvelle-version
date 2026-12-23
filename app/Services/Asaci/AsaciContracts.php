@@ -16,6 +16,7 @@ use App\Models\VehicleType;
 use App\Models\VehicleUsage;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -243,10 +244,16 @@ class AsaciContracts
     {
         $client = $this->client->forCompany($contract->company);
         $asaciId = (string) $contract->asaci_id;
-        $attestations = collect(self::listOrNone(fn (): array => $client->contractAttestations($asaciId)))
-            ->filter(fn (array $item): bool => filled($item['id'] ?? null) && filled($item['documentUrl'] ?? null) && ($item['status'] ?? null) !== 'CANCELLED')
-            ->sortByDesc(fn (array $item): string => (string) ($item['issuedDate'] ?? ''))
-            ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => trim('Attestation '.($item['attestationNumber'] ?? '')), 'url' => (string) $item['documentUrl'], 'attestation' => true]);
+        $attestations = self::attestations($client, $asaciId)
+            ->filter(fn (array $item): bool => filled($item['id'] ?? null) && filled($item['documentUrl'] ?? null))
+            // L'attestation CIMA passe devant la carte brune : c'est elle que l'on télécharge par défaut.
+            ->sortBy(fn (array $item): bool => self::isBrownCard($item))
+            ->map(fn (array $item): array => [
+                'id' => (string) $item['id'],
+                'name' => trim((self::isBrownCard($item) ? 'Carte brune CEDEAO ' : 'Attestation ').($item['attestationNumber'] ?? '')),
+                'url' => (string) $item['documentUrl'],
+                'attestation' => ! self::isBrownCard($item),
+            ]);
         $files = $contract->asaci_endorsement_id
             ? self::listOrNone(fn (): array => $client->endorsementDocuments((string) $contract->asaci_endorsement_id))
             : self::listOrNone(fn (): array => $client->contractDocuments($asaciId));
@@ -281,26 +288,73 @@ class AsaciContracts
     }
 
     /**
-     * Numéro d'attestation et lien interne de téléchargement. L'émission n'est pas bloquée s'ils manquent.
+     * Numéro d'attestation CIMA et lien interne de téléchargement ; numéro de la carte brune CEDEAO à part,
+     * dans les métadonnées. L'émission n'est pas bloquée s'ils manquent.
      */
     private function attachAttestation(AsaciClient $client, Contract $contract): void
     {
         try {
-            $attestation = collect(self::listOrNone(fn (): array => $client->contractAttestations((string) $contract->asaci_id)))
-                ->filter(fn (array $item): bool => ($item['status'] ?? null) !== 'CANCELLED' && filled($item['attestationNumber'] ?? null))
-                ->sortByDesc(fn (array $item): string => (string) ($item['issuedDate'] ?? ''))
-                ->first();
+            $attestations = self::attestations($client, (string) $contract->asaci_id)
+                ->filter(fn (array $item): bool => filled($item['attestationNumber'] ?? null));
         } catch (AsaciException) {
             return;
         }
 
+        $attestation = $attestations->first(fn (array $item): bool => ! self::isBrownCard($item));
+        $brownCard = $attestations->first(fn (array $item): bool => self::isBrownCard($item));
+        $changes = [];
+
         if ($attestation !== null) {
-            $contract->update([
+            $changes = [
                 'attestation_number' => (string) $attestation['attestationNumber'],
                 'attestation_link' => route('contracts.asaci-document', $contract),
                 'attestation_issued_at' => $attestation['issuedDate'] ?? now(),
-            ]);
+            ];
         }
+
+        if ($brownCard !== null) {
+            $changes['metadata'] = [
+                ...(array) $contract->metadata,
+                'brown_card_number' => (string) $brownCard['attestationNumber'],
+                'brown_card_issued_at' => (string) ($brownCard['issuedDate'] ?? now()->toDateTimeString()),
+            ];
+        }
+
+        if ($changes !== []) {
+            $contract->update($changes);
+        }
+    }
+
+    /**
+     * Attestations valides du contrat sur la plateforme, la plus récente d'abord.
+     *
+     * @return Collection<int, array<string, mixed>>
+     *
+     * @throws AsaciException
+     */
+    private static function attestations(AsaciClient $client, string $asaciId): Collection
+    {
+        return collect(self::listOrNone(fn (): array => $client->contractAttestations($asaciId)))
+            ->filter(fn (array $item): bool => ($item['status'] ?? null) !== 'CANCELLED')
+            ->sortByDesc(fn (array $item): string => (string) ($item['issuedDate'] ?? ''))
+            ->values();
+    }
+
+    /**
+     * La plateforme émet sur le même contrat l'attestation CIMA (jaune ou verte) et, le cas échéant, la carte
+     * brune CEDEAO : celle-ci se reconnaît à son type, sa catégorie ou son libellé.
+     *
+     * @param  array<string, mixed>  $attestation
+     */
+    private static function isBrownCard(array $attestation): bool
+    {
+        $hints = collect(['type', 'attestationType', 'certificateType', 'documentType', 'category', 'kind', 'variant', 'color', 'colour', 'name', 'label'])
+            ->map(fn (string $key): mixed => $attestation[$key] ?? null)
+            ->flatMap(fn (mixed $value): array => is_array($value) ? array_values($value) : [$value])
+            ->filter(fn (mixed $value): bool => is_string($value))
+            ->implode(' ');
+
+        return (bool) preg_match('/brun|brown|cedeao|ecowas/i', $hints);
     }
 
     /**
