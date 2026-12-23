@@ -239,11 +239,12 @@ const isAsaci = computed(() => !!props.contract?.asaci_id);
 const documentUrl = (item) =>
     item.cedeao ? route("contracts.cedeao", props.contract.id, item.cedeao) : route("contracts.asaci-document", props.contract.id, item.id);
 
-/** Les deux documents officiels émis par la plateforme, affichés côte à côte : attestation CIMA et carte brune CEDEAO. */
+/** Affichés côte à côte quand la plateforme les fournit : attestation CIMA, carte brune CEDEAO et reçu de paiement. */
 const officialDocuments = computed(() =>
     [
         { kind: "attestation", label: "Attestation CIMA", number: props.contract?.attestation_number },
         { kind: "brown_card", label: "Carte brune CEDEAO", number: props.contract?.metadata?.brown_card_number },
+        { kind: "receipt", label: "Reçu de paiement", number: null },
     ]
         .map((official) => ({ ...official, document: (props.asaciDocuments ?? []).find((item) => item.kind === official.kind) }))
         .filter((official) => official.document),
