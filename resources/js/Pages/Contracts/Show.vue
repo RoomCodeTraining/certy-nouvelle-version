@@ -471,6 +471,9 @@ const contractFields = computed(() => {
         ...(c.is_double_cabine
             ? [{ key: "attestation2", label: "Attestation véhicule 2", value: secondAttestationNumber.value, mono: true }]
             : []),
+        ...(isAsaci.value || c.metadata?.brown_card_number
+            ? [{ key: "brownCard", label: "N° carte brune CEDEAO", value: c.metadata?.brown_card_number, mono: true }]
+            : []),
         {
             key: "optional",
             label: "Garanties optionnelles",
