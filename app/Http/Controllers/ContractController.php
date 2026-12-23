@@ -410,7 +410,8 @@ class ContractController extends Controller
     }
 
     /**
-     * Document ASACI du contrat (l'attestation par défaut), redemandé à la plateforme : ses liens expirent.
+     * Document ASACI du contrat (l'attestation par défaut), redemandé à la plateforme : ses liens expirent. En aperçu
+     * (preview=1, chargé par la fiche), un refus revient en JSON pour s'afficher à la place du document.
      */
     public function asaciDocument(Request $request, Contract $contract, AsaciContracts $contracts): HttpResponse
     {
@@ -420,7 +421,9 @@ class ContractController extends Controller
         try {
             $file = $contracts->download($contract, $request->query('document'));
         } catch (AsaciException $exception) {
-            return redirect()->route('contracts.show', $contract)->with('error', $exception->getMessage());
+            return $request->boolean('preview')
+                ? response()->json(['message' => $exception->getMessage()], 502)
+                : redirect()->route('contracts.show', $contract)->with('error', $exception->getMessage());
         }
 
         $type = $file['response']->header('Content-Type') ?: 'application/pdf';

@@ -23,6 +23,7 @@ import DetailSection from "@/Components/Detail/DetailSection.vue";
 import FieldGrid from "@/Components/Detail/FieldGrid.vue";
 import CoverageBar from "@/Components/Detail/CoverageBar.vue";
 import EndorsementTypePicker from "@/Components/Contracts/EndorsementTypePicker.vue";
+import DocumentPreview from "@/Components/Asaci/DocumentPreview.vue";
 import { formatDate } from "@/utils/formatDate";
 import { useConfirm } from "@/Composables/useConfirm";
 
@@ -233,6 +234,16 @@ const reductionProfPct = computed(() => {
 
 /** Émis par la plateforme ASACI : le contrat ne change que par avenant. */
 const isAsaci = computed(() => !!props.contract?.asaci_id);
+
+/** Les deux documents officiels émis par la plateforme, affichés côte à côte : attestation CIMA et carte brune CEDEAO. */
+const officialDocuments = computed(() =>
+    [
+        { kind: "attestation", label: "Attestation CIMA", number: props.contract?.attestation_number },
+        { kind: "brown_card", label: "Carte brune CEDEAO", number: props.contract?.metadata?.brown_card_number },
+    ]
+        .map((official) => ({ ...official, document: (props.asaciDocuments ?? []).find((item) => item.kind === official.kind) }))
+        .filter((official) => official.document),
+);
 const canEdit = computed(() => props.contract?.status === "draft");
 const canCancel = computed(
     () =>
@@ -759,21 +770,32 @@ function markAttestationIssued(contract) {
                             <p v-else-if="!asaciDocuments.length" class="text-sm text-slate-500">
                                 Aucun document disponible pour l'instant.
                             </p>
-                            <div v-else class="grid sm:grid-cols-2 gap-2">
-                                <a
-                                    v-for="item in asaciDocuments"
-                                    :key="item.id"
-                                    :href="route('contracts.asaci-document', contract.id, item.id)"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    class="group flex items-center gap-3 rounded-xl p-3 shadow-[inset_0_0_0_1px_var(--color-slate-200)] hover:bg-slate-50"
-                                >
-                                    <span class="w-9 h-9 shrink-0 rounded-[10px] grid place-items-center bg-red-50 text-red-600">
-                                        <Icon name="file" :size="17" />
-                                    </span>
-                                    <span class="flex-1 min-w-0 text-sm font-medium text-slate-900 truncate">{{ item.name }}</span>
-                                    <Icon name="download" :size="16" class="text-slate-400 group-hover:text-slate-900" />
-                                </a>
+                            <div v-else class="space-y-4">
+                                <div v-if="officialDocuments.length" class="grid gap-4 xl:grid-cols-2">
+                                    <DocumentPreview
+                                        v-for="official in officialDocuments"
+                                        :key="official.kind"
+                                        :label="official.label"
+                                        :number="official.number"
+                                        :url="route('contracts.asaci-document', contract.id, official.document.id)"
+                                    />
+                                </div>
+                                <div class="grid sm:grid-cols-2 gap-2">
+                                    <a
+                                        v-for="item in asaciDocuments"
+                                        :key="item.id"
+                                        :href="route('contracts.asaci-document', contract.id, item.id)"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="group flex items-center gap-3 rounded-xl p-3 shadow-[inset_0_0_0_1px_var(--color-slate-200)] hover:bg-slate-50"
+                                    >
+                                        <span class="w-9 h-9 shrink-0 rounded-[10px] grid place-items-center bg-red-50 text-red-600">
+                                            <Icon name="file" :size="17" />
+                                        </span>
+                                        <span class="flex-1 min-w-0 text-sm font-medium text-slate-900 truncate">{{ item.name }}</span>
+                                        <Icon name="download" :size="16" class="text-slate-400 group-hover:text-slate-900" />
+                                    </a>
+                                </div>
                             </div>
                         </Deferred>
                     </DetailSection>
