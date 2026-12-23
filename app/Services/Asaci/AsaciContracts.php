@@ -206,15 +206,40 @@ class AsaciContracts
 
     /**
      * Documents du contrat sur la plateforme, attestation comprise. Leur nature (attestation CIMA, carte brune CEDEAO
-     * ou autre document) permet à la fiche d'afficher les deux documents officiels côte à côte.
+     * ou autre document) permet à la fiche d'afficher les deux documents officiels côte à côte. Quand la prime comprend
+     * la carte brune et que la plateforme ne la sert pas, chaque attestation est suivie de sa carte brune, lue sur le
+     * service CEDEAO d'après le numéro d'attestation (cedeao).
      *
-     * @return list<array{id: string, name: string, kind: 'attestation'|'brown_card'|'document'}>
+     * @return list<array{id: string, name: string, kind: 'attestation'|'brown_card'|'document', cedeao?: string}>
      *
      * @throws AsaciException
      */
     public function documents(Contract $contract): array
     {
-        return array_map(fn (array $document): array => ['id' => $document['id'], 'name' => $document['name'], 'kind' => $document['kind']], $this->files($contract));
+        $files = collect($this->files($contract));
+        $withCedeao = (int) ($contract->cedeao_amount ?? 0) > 0 && ! $files->contains(fn (array $file): bool => $file['kind'] === 'brown_card');
+
+        return $files
+            ->flatMap(fn (array $document): array => [
+                ['id' => $document['id'], 'name' => $document['name'], 'kind' => $document['kind']],
+                ...($withCedeao && $document['kind'] === 'attestation' && filled($document['number'])
+                    ? [['id' => 'cedeao-'.$document['id'], 'name' => 'Carte brune CEDEAO', 'kind' => 'brown_card', 'cedeao' => $document['number']]]
+                    : []),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Numéros des attestations CIMA du contrat sur la plateforme : seules leurs cartes brunes peuvent être demandées.
+     *
+     * @return list<string>
+     *
+     * @throws AsaciException
+     */
+    public function attestationNumbers(Contract $contract): array
+    {
+        return collect($this->files($contract))->where('kind', 'attestation')->pluck('number')->filter()->values()->all();
     }
 
     /**
@@ -237,7 +262,7 @@ class AsaciContracts
     }
 
     /**
-     * @return list<array{id: string, name: string, url: string, attestation: bool, kind: 'attestation'|'brown_card'|'document'}>
+     * @return list<array{id: string, name: string, url: string, attestation: bool, kind: 'attestation'|'brown_card'|'document', number: ?string}>
      *
      * @throws AsaciException
      */
@@ -255,6 +280,7 @@ class AsaciContracts
                 'url' => (string) $item['documentUrl'],
                 'attestation' => ! self::isBrownCard($item),
                 'kind' => self::isBrownCard($item) ? 'brown_card' : 'attestation',
+                'number' => filled($item['attestationNumber'] ?? null) ? (string) $item['attestationNumber'] : null,
             ]);
         $files = $contract->asaci_endorsement_id
             ? self::listOrNone(fn (): array => $client->endorsementDocuments((string) $contract->asaci_endorsement_id))
@@ -263,7 +289,7 @@ class AsaciContracts
         return $attestations
             ->concat(collect($files)
                 ->filter(fn (array $item): bool => filled($item['id'] ?? null) && filled($item['file'] ?? null))
-                ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => (string) ($item['name'] ?? basename((string) $item['id'])), 'url' => (string) $item['file'], 'attestation' => false, 'kind' => 'document']))
+                ->map(fn (array $item): array => ['id' => (string) $item['id'], 'name' => (string) ($item['name'] ?? basename((string) $item['id'])), 'url' => (string) $item['file'], 'attestation' => false, 'kind' => 'document', 'number' => null]))
             ->values()
             ->all();
     }

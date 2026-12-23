@@ -744,6 +744,59 @@ class ExternalService
     }
 
     /**
+     * Carte brune CEDEAO liée à une attestation (service EATCI BNICB) : soit un lien direct, soit le fichier
+     * (PDF, ou image quand le service renvoie le certificat imprimé en base64). Sinon, le message à afficher.
+     *
+     * @return array{url: ?string, body: ?string, type: ?string, extension: ?string, message: ?string}
+     */
+    public function cedeaoCard(string $reference): array
+    {
+        $failure = fn (string $message): array => ['url' => null, 'body' => null, 'type' => null, 'extension' => null, 'message' => $message];
+        $cedeao = $this->getCertificateRelatedCedeao($reference);
+        if ($cedeao === null) {
+            return $failure('Carte brune CEDEAO indisponible : le service CEDEAO n’est pas configuré.');
+        }
+        if (($cedeao['ok'] ?? false) !== true) {
+            return $failure($cedeao['message'] ?? 'Carte brune CEDEAO indisponible pour cette attestation.');
+        }
+
+        $response = $cedeao['response'];
+        $type = (string) $response->header('Content-Type', '');
+        if (! str_contains($type, 'json')) {
+            if ($response->body() === '') {
+                return $failure('Carte brune CEDEAO pas encore disponible pour cette attestation.');
+            }
+            $type = $type !== '' ? strtok($type, ';') : 'application/pdf';
+
+            return ['url' => null, 'body' => $response->body(), 'type' => $type, 'extension' => str_starts_with($type, 'image/') ? substr($type, 6) : 'pdf', 'message' => null];
+        }
+
+        $body = $response->json();
+        if (! is_array($body)) {
+            return $failure('Réponse invalide du service CEDEAO.');
+        }
+        $data = $body['data'] ?? $body;
+        $certificate = $data['certificate'] ?? [];
+        $url = $data['download_link'] ?? $data['download_url'] ?? $certificate['download_link'] ?? $certificate['download_url']
+            ?? $body['download_link'] ?? $body['download_url'] ?? null;
+        if (is_string($url) && str_starts_with($url, 'http')) {
+            return ['url' => $url, 'body' => null, 'type' => null, 'extension' => null, 'message' => null];
+        }
+
+        $printed = $data['printed_certificate'] ?? $body['printed_certificate'] ?? $data['data']['printed_certificate'] ?? null;
+        if (is_string($printed) && $printed !== '') {
+            $binary = base64_decode(preg_match('#^data:image/[^;]+;base64,(.+)$#s', $printed, $m) ? $m[1] : $printed, true);
+            if ($binary !== false && $binary !== '') {
+                $png = str_starts_with($printed, 'data:image/png') || str_starts_with($printed, 'iVBOR');
+
+                return ['url' => null, 'body' => $binary, 'type' => $png ? 'image/png' : 'image/jpeg', 'extension' => $png ? 'png' : 'jpg', 'message' => null];
+            }
+        }
+
+        return $failure('Carte brune CEDEAO pas encore disponible pour cette attestation.');
+    }
+
+    /**
      * Retourne l'URL directe de téléchargement EATCI pour une attestation CEDEAO, si l'API la fournit.
      * En cas d'échec (ex. 404), retourne le message d'erreur pour l'afficher à l'utilisateur.
      *

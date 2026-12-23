@@ -85,6 +85,7 @@ Route::middleware(['auth', 'ensure.organization'])->group(function () {
     Route::post('/contracts/{contract}/endorse', [EndorsementController::class, 'store'])->name('contracts.endorse.store');
     Route::post('/contracts/{contract}/attach', [EndorsementController::class, 'attach'])->name('contracts.attach');
     Route::get('/contracts/{contract}/asaci-document', [ContractController::class, 'asaciDocument'])->name('contracts.asaci-document');
+    Route::get('/contracts/{contract}/cedeao', [ContractController::class, 'cedeaoCard'])->name('contracts.cedeao');
     Route::get('/asaci-requests', [AsaciRequestController::class, 'index'])->name('asaci-requests.index');
     Route::get('/asaci-requests/{asaciRequest}', [AsaciRequestController::class, 'show'])->name('asaci-requests.show');
     Route::get('/asaci-requests/{asaciRequest}/devis', [AsaciRequestController::class, 'quotePdf'])->name('asaci-requests.quote-pdf');

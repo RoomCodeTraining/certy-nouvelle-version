@@ -30,6 +30,7 @@ export function route(name, ...params) {
         'contracts.endorse': (id) => `/contracts/${id}/endorse`,
         'contracts.endorse.store': (id) => `/contracts/${id}/endorse`,
         'contracts.attach': (id) => `/contracts/${id}/attach`,
+        'contracts.cedeao': (id, attestation) => `/contracts/${id}/cedeao?attestation=${encodeURIComponent(attestation)}`,
         'contracts.asaci-document': (id, document) =>
             `/contracts/${id}/asaci-document?document=${encodeURIComponent(document)}`,
         'contracts.vehicle.find': () => '/contracts/create/vehicle/find',
